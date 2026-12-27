@@ -1,0 +1,101 @@
+version: 2
+
+instances:
+  # Example 1: PostgreSQL on a loop-backed LUKS2 volume with systemd mount ordering
+  - name: pg-main
+    enable_systemd: true
+    volume:
+      mode: loop
+      image_path: /var/lib/lockdown/images/pg-main.img
+      size: 20G
+      sparse: false
+      mount_point: /mnt/lockdown/pg-main
+      filesystem: ext4
+      cipher: aes-xts-plain64
+      key_size: 512
+      hash: sha256
+      pbkdf: argon2id
+      header_backup_dir: /var/lib/lockdown/headers
+    kms:
+      # Use "prompt" for interactive passphrases or "keyfile" for unattended boot unlock.
+      provider: keyfile
+      keyfile_path: /etc/lockdown/keys/pg-main.key
+    service:
+      engine: postgresql
+      install_packages: false
+      port: 5432
+    backup:
+      directory: /var/backups/lockdown/pg-main
+      retention_count: 14
+      # Optional encrypt-only X.509 public cert (generate free with `lockdown generate-cert`):
+      # public_cert_path: /etc/lockdown/certs/backup-pub.pem
+      # Optional remote SCP target (all three fields must be set together):
+      # remote_user: backup
+      # remote_host: backups.internal
+      # remote_path: /srv/backups/pg-main
+      # ssh_identity_file: /root/.ssh/lockdown_backup_ed25519
+
+  # Example 2: MongoDB on a dedicated raw block device (e.g. EBS / NVMe volume)
+  - name: mongo-main
+    enable_systemd: true
+    volume:
+      mode: block
+      device: /dev/nvme1n1
+      mount_point: /mnt/lockdown/mongo-main
+      filesystem: xfs
+    kms:
+      provider: prompt
+    service:
+      engine: mongodb
+      install_packages: false
+      port: 27017
+    backup:
+      directory: /var/backups/lockdown/mongo-main
+      retention_count: 7
+
+  # Example 3: Self-hosted Supabase (encrypts both PostgreSQL db/data and Storage objects)
+  - name: supabase-main
+    enable_systemd: true
+    volume:
+      mode: loop
+      image_path: /var/lib/lockdown/images/supabase-main.img
+      size: 50G
+      sparse: true
+      mount_point: /mnt/lockdown/supabase-main
+      filesystem: ext4
+    kms:
+      provider: keyfile
+      keyfile_path: /etc/lockdown/keys/supabase-main.key
+    service:
+      engine: supabase
+      install_packages: false
+      source_data_dir: /opt/supabase/docker/volumes
+      config_path: /opt/supabase/docker/docker-compose.yml
+      port: 5432
+      options:
+        db_service: db
+        storage_service: storage
+        db_user: postgres
+        encrypt_storage: true
+    backup:
+      directory: /var/backups/lockdown/supabase-main
+      retention_count: 14
+
+  # Example 4: Generic encrypted directory (Redis, SQLite, app uploads, etc.)
+  - name: redis-data
+    enable_systemd: true
+    volume:
+      mode: loop
+      image_path: /var/lib/lockdown/images/redis-data.img
+      size: 5G
+      sparse: true
+      mount_point: /mnt/lockdown/redis-data
+      filesystem: ext4
+    kms:
+      provider: prompt
+    service:
+      engine: generic
+      service_name: redis-server
+      source_data_dir: /var/lib/redis
+      container_data_dir: /data
+      port: 6379
