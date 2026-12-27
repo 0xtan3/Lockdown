@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import os
 import re
-import tarfile
 from pathlib import Path
 
-from lockdown.engines.base import DatabaseEngine, DumpResult
+from lockdown.engines.base import DatabaseEngine, DumpResult, safe_extract_tar_gz
 from lockdown.errors import EngineError
 from lockdown.system import CommandRunner
 
@@ -73,10 +72,7 @@ class RedisEngine(DatabaseEngine):
         dir_line = f"dir {new_data_dir}"
         if "conf.d" in target.parts:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(
-                "# Managed by Lockdown v2.0 — do not edit manually.\n" + dir_line + "\n",
-                encoding="utf-8",
-            )
+            target.write_text("# Managed by Lockdown\n" + dir_line + "\n", encoding="utf-8")
             return backup
 
         if not target.is_file():
@@ -106,14 +102,7 @@ class RedisEngine(DatabaseEngine):
             self.stop(runner)
         try:
             if not runner.dry_run:
-                data_dir.mkdir(parents=True, exist_ok=True)
-                with tarfile.open(dump_path, mode="r:gz") as tar:
-                    root = data_dir.resolve()
-                    for member in tar.getmembers():
-                        mp = (data_dir / member.name).resolve()
-                        if not str(mp).startswith(str(root) + os.sep) and mp != root:
-                            raise EngineError(f"Unsafe path in Redis backup archive: {member.name}")
-                    tar.extractall(data_dir, filter="data")
+                safe_extract_tar_gz(dump_path, data_dir, label="Redis backup")
         finally:
             if was_running:
                 self.start(runner)

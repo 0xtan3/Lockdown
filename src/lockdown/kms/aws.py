@@ -6,7 +6,7 @@ import base64
 from pathlib import Path
 from typing import Any
 
-from lockdown.crypto.keys import generate_passphrase, read_keyfile_checked, write_keyfile_atomic
+from lockdown.crypto.keyfile import generate_passphrase, read_keyfile_checked, write_keyfile_atomic
 from lockdown.errors import CryptoError, KeyProviderError
 from lockdown.kms.base import KeyProvider
 

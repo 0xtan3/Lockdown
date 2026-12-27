@@ -5,12 +5,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from lockdown.engines.base import DatabaseEngine, DumpResult
+from lockdown.engines.base import DatabaseEngine, DumpResult, safe_extract_tar_gz
 from lockdown.system import CommandRunner
 
 
 class GenericEngine(DatabaseEngine):
-    """Works for any stateful service (Redis, ClickHouse, SQLite, app uploads)."""
+    """Fallback adapter for arbitrary stateful directories (SQLite, ClickHouse, uploads)."""
 
     engine_name = "generic"
     default_data_subdir = "data"
@@ -79,8 +79,9 @@ class GenericEngine(DatabaseEngine):
             self.stop(runner)
         try:
             if not runner.dry_run:
-                data_dir.mkdir(parents=True, exist_ok=True)
-            runner.run(["tar", "-xzf", str(dump_path), "-C", str(data_dir)])
+                safe_extract_tar_gz(dump_path, data_dir, label="generic backup")
+            else:
+                runner.run(["tar", "-xzf", str(dump_path), "-C", str(data_dir)])
         finally:
             if was_running:
                 self.start(runner)

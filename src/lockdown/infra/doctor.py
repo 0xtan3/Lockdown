@@ -13,7 +13,19 @@ from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from lockdown.config import LockdownConfig
-from lockdown.system import CommandRunner, is_root, which
+from lockdown.system import is_root, which
+
+_ENGINE_TOOL_CHECKS: dict[str, list[tuple[str, bool, str]]] = {
+    "postgresql": [("pg_isready", False, "Install `postgresql-client` or set `install_packages: true`.")],
+    "mongodb": [("mongosh", False, "Install MongoDB shell (`mongosh`) for health checks.")],
+    "mysql": [("mysqladmin", False, "Install `mysql-client` or `mariadb-client`.")],
+    "redis": [("redis-cli", False, "Install `redis-tools` for native health checks and snapshots.")],
+    "qdrant": [("curl", False, "Install `curl` for Qdrant `/healthz` checks.")],
+    "supabase": [
+        ("docker", True, "Install Docker + Docker Compose plugin for self-hosted Supabase."),
+        ("pg_isready", False, "Optional when using `docker compose exec db pg_isready`."),
+    ],
+}
 
 
 @dataclass(frozen=True)
@@ -61,10 +73,7 @@ def _check_dm_crypt() -> CheckResult:
     )
 
 
-def run_doctor(
-    runner: CommandRunner,
-    config: LockdownConfig | None = None,
-) -> list[CheckResult]:
+def run_doctor(config: LockdownConfig | None = None) -> list[CheckResult]:
     """Run non-destructive environment and config security checks."""
     results: list[CheckResult] = []
 
@@ -183,66 +192,13 @@ def run_doctor(
                             detail=f"{kp} not created yet (will be generated on setup)",
                         )
                     )
-            if inst.service.engine == "postgresql":
+            for binary, required, hint in _ENGINE_TOOL_CHECKS.get(inst.service.engine, ()):
                 results.append(
                     _check_binary(
-                        f"pg_isready ({inst.name})",
-                        "pg_isready",
-                        required=False,
-                        remediation="Install `postgresql-client` or set `install_packages: true`.",
-                    )
-                )
-            elif inst.service.engine == "mongodb":
-                results.append(
-                    _check_binary(
-                        f"mongosh ({inst.name})",
-                        "mongosh",
-                        required=False,
-                        remediation="Install MongoDB shell (`mongosh`) for health checks.",
-                    )
-                )
-            elif inst.service.engine == "mysql":
-                results.append(
-                    _check_binary(
-                        f"mysqladmin ({inst.name})",
-                        "mysqladmin",
-                        required=False,
-                        remediation="Install `mysql-client` or `mariadb-client`.",
-                    )
-                )
-            elif inst.service.engine == "redis":
-                results.append(
-                    _check_binary(
-                        f"redis-cli ({inst.name})",
-                        "redis-cli",
-                        required=False,
-                        remediation="Install `redis-tools` for native health checks and snapshots.",
-                    )
-                )
-            elif inst.service.engine == "qdrant":
-                results.append(
-                    _check_binary(
-                        f"curl ({inst.name})",
-                        "curl",
-                        required=False,
-                        remediation="Install `curl` for Qdrant `/healthz` checks.",
-                    )
-                )
-            elif inst.service.engine == "supabase":
-                results.append(
-                    _check_binary(
-                        f"docker ({inst.name})",
-                        "docker",
-                        required=True,
-                        remediation="Install Docker + Docker Compose plugin for self-hosted Supabase.",
-                    )
-                )
-                results.append(
-                    _check_binary(
-                        f"pg_isready ({inst.name})",
-                        "pg_isready",
-                        required=False,
-                        remediation="Optional when using `docker compose exec db pg_isready`.",
+                        f"{binary} ({inst.name})",
+                        binary,
+                        required=required,
+                        remediation=hint,
                     )
                 )
 

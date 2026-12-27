@@ -154,7 +154,9 @@ def _service_specs(instance: InstanceConfig) -> tuple[list[dict[str, Any]], list
         healthcheck = {"test": '["CMD", "redis-cli", "ping"]'}
     elif instance.service.engine == "qdrant":
         env_vars = {}
-        healthcheck = {"test": '["CMD-SHELL", "wget -qO- http://127.0.0.1:6333/healthz || exit 1"]'}
+        healthcheck = {
+            "test": f'["CMD-SHELL", "wget -qO- http://127.0.0.1:{engine.default_port()}/healthz || exit 1"]'
+        }
 
     host_data_dir = str(engine.data_dir_on_mount(Path(instance.volume.mount_point)))
     spec: dict[str, Any] = {

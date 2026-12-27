@@ -23,22 +23,21 @@ from lockdown.config import (
     dump_config,
     load_config,
 )
-from lockdown.crypto.keys import (
+from lockdown.crypto.archive import (
     LDBK2_MAGIC,
     generate_backup_certificate,
-    generate_passphrase,
     is_private_key_encrypted,
-    read_keyfile_checked,
 )
+from lockdown.crypto.keyfile import generate_passphrase, read_keyfile_checked
 from lockdown.crypto.luks import LuksManager
 from lockdown.engines.registry import get_engine, list_engines
 from lockdown.errors import ConfigError, LockdownError
 from lockdown.infra.backup import create_backup, restore_backup
 from lockdown.infra.compose import export_compose
+from lockdown.infra.deploy import Deployer
 from lockdown.infra.doctor import run_doctor
-from lockdown.infra.provisioner import Provisioner
 from lockdown.infra.systemd import remove_systemd_units
-from lockdown.kms.plugins import build_key_provider, list_providers
+from lockdown.kms.registry import build_key_provider, list_providers
 from lockdown.system import SubprocessRunner, format_bytes, require_root
 
 
@@ -223,7 +222,7 @@ def cmd_init(
 def cmd_doctor(app: AppContext) -> None:
     """Check host prerequisites, kernel support, and keyfile permissions."""
     cfg = app.load_cfg() if app.config_path.is_file() else None
-    results = run_doctor(app.make_runner(), cfg)
+    results = run_doctor(cfg)
 
     table = Table(title="Lockdown Host Diagnostics")
     table.add_column("Check", style="bold")
@@ -259,11 +258,11 @@ def cmd_setup(app: AppContext, volume_only: bool) -> None:
     cfg = app.load_cfg()
     selected = cfg.select_instances(app.instance_name)
     runner = app.make_runner()
-    provisioner = Provisioner(runner)
+    deployer = Deployer(runner)
 
     for inst in selected:
         provider = build_key_provider(inst.kms, runner=runner)
-        report = provisioner.setup(
+        report = deployer.setup(
             inst,
             provider,
             config_path=app.config_path,
@@ -389,14 +388,14 @@ def cmd_rotate_key(app: AppContext) -> None:
     provider = build_key_provider(inst.kms, runner=runner)
 
     old_key = provider.get_key(inst.name, create=False)
-    if inst.kms.provider in ("keyfile", "vault", "aws-kms", "tpm2"):
-        new_key = generate_passphrase(48).encode("utf-8")
-    else:
+    if provider.interactive:
         first = getpass.getpass(f"Enter NEW passphrase for '{inst.name}': ")
         second = getpass.getpass(f"Confirm NEW passphrase for '{inst.name}': ")
         if not first or first != second:
             raise LockdownError("New passphrases were empty or did not match.")
         new_key = first.encode("utf-8")
+    else:
+        new_key = generate_passphrase(48).encode("utf-8")
 
     luks.rotate_key(inst.volume, inst.mapper_name, old_key, new_key)
     provider.store_key(inst.name, new_key)

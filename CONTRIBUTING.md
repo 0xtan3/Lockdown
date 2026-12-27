@@ -23,10 +23,10 @@ PYTHONPATH=src:tests python -m unittest discover -s tests -v
 
 - `src/lockdown/config.py` — Pydantic v2 schema for `lockdown.yaml`
 - `src/lockdown/system.py` — `CommandRunner` abstraction (`shell=False`, redaction, `--dry-run`)
-- `src/lockdown/crypto/` — CSPRNG keys, `LDBK1`/`LDBK2` backup envelopes, `LuksManager`
-- `src/lockdown/kms/` — Pluggable `KeyProvider` interface (`prompt`, `keyfile`, external stubs)
-- `src/lockdown/engines/` — Database adapters (`postgresql`, `mongodb`, `mysql`, `supabase`, `generic`)
-- `src/lockdown/infra/` — Provisioner, `systemd`, Docker Compose export, backups, `doctor`
+- `src/lockdown/crypto/` — `keyfile.py` (CSPRNG + `0600` I/O), `archive.py` (`LDBK1`/`LDBK2` + certs), `luks.py` (`LuksManager`)
+- `src/lockdown/kms/` — `KeyProvider` interface, `registry.py`, `local.py`, `vault.py`, `aws.py`, `tpm2.py`
+- `src/lockdown/engines/` — Database adapters (`postgresql`, `mongodb`, `mysql`, `supabase`, `redis`, `qdrant`, `generic`)
+- `src/lockdown/infra/` — `deploy.py`, `systemd.py`, `compose.py`, `backup.py`, `doctor.py`
 - `src/lockdown/cli.py` — Click + Rich CLI
 
 ## Adding a Database Engine Adapter
@@ -39,7 +39,7 @@ PYTHONPATH=src:tests python -m unittest discover -s tests -v
 ## Adding a KMS Provider
 
 1. Subclass `KeyProvider` in `src/lockdown/kms/`.
-2. Wire it into `build_key_provider()` in `src/lockdown/kms/plugins.py`.
+2. Wire it into `build_key_provider()` in `src/lockdown/kms/registry.py`.
 3. Keep cloud SDKs in `[project.optional-dependencies]` so core installs stay lightweight.
 4. Mock SDK calls in unit tests—never require live cloud credentials in CI.
 

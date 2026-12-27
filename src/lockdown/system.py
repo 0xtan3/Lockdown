@@ -199,18 +199,29 @@ def mounted_devices(mounts_file: Path = Path("/proc/mounts")) -> dict[str, str]:
     return mapping
 
 
+def _device_matches_or_is_parent(candidate: str, mounted_src: str) -> bool:
+    if mounted_src == candidate:
+        return True
+    if not mounted_src.startswith(candidate):
+        return False
+    suffix = mounted_src[len(candidate):]
+    # Avoid matching /dev/sda10 when checking /dev/sda1.
+    if candidate[-1].isdigit():
+        return suffix.startswith("p") and suffix[1:].isdigit()
+    return suffix.isdigit() or (suffix.startswith("p") and suffix[1:].isdigit())
+
+
 def is_os_root_device(device: Path, mounts_file: Path = Path("/proc/mounts")) -> bool:
-    """Return True if device backs critical OS mount points (/, /boot, /usr, /var)."""
+    """Return True if device (or any partition on it) backs critical OS mounts."""
     dev_str = str(device)
     dev_resolved = str(device.resolve()) if device.exists() else dev_str
     critical_mounts = {"/", "/boot", "/boot/efi", "/usr", "/var", "/etc"}
     for src, target in mounted_devices(mounts_file).items():
         if target not in critical_mounts:
             continue
-        if src == dev_str or src == dev_resolved:
-            return True
-        # Match parent disk vs partition (e.g. /dev/sda vs /dev/sda1, /dev/nvme0n1 vs p1)
-        if src.startswith(dev_resolved) or src.startswith(dev_str):
+        if _device_matches_or_is_parent(dev_str, src) or _device_matches_or_is_parent(
+            dev_resolved, src
+        ):
             return True
     return False
 

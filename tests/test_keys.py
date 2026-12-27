@@ -8,10 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lockdown.crypto.keys import (
-    LDBK_MAGIC,
-    decrypt_bytes,
-    encrypt_bytes,
+from lockdown.crypto.archive import LDBK_MAGIC, decrypt_bytes, encrypt_bytes
+from lockdown.crypto.keyfile import (
     generate_key_bytes,
     generate_passphrase,
     read_keyfile_checked,

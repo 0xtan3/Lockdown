@@ -33,7 +33,7 @@ Upstream **PostgreSQL** has no built-in transparent data encryption (TDE), and *
 ```mermaid
 flowchart LR
     Config["lockdown.yaml\n(Pydantic v2)"] --> CLI["lockdown CLI\n(Click + Rich)"]
-    CLI --> Prov["Provisioner\n(migrate + rollback)"]
+    CLI --> Prov["Deployer\n(migrate + rollback)"]
     CLI --> Backup["Backups (.ldbk)\nLDBK1 / LDBK2"]
     CLI --> Compose["Docker Compose\nexport-compose"]
 

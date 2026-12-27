@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from lockdown.engines.base import DatabaseEngine, DumpResult
+from lockdown.engines.base import DatabaseEngine, DumpResult, safe_extract_tar_gz
 from lockdown.errors import EngineError
 from lockdown.system import CommandRunner
 
@@ -78,6 +78,10 @@ class SupabaseEngine(DatabaseEngine):
 
     def storage_container_dir(self) -> str:
         return str(self.config.options.get("storage_container_dir", "/var/lib/storage"))
+
+    def prepare_data_dir(self, data_dir: Path) -> None:
+        (data_dir / "db" / "data").mkdir(parents=True, exist_ok=True)
+        (data_dir / "storage").mkdir(parents=True, exist_ok=True)
 
     def install(self, runner: CommandRunner) -> None:
         # Self-hosted Supabase is deployed via Docker Compose images, not apt/dnf packages.
@@ -150,11 +154,10 @@ class SupabaseEngine(DatabaseEngine):
 
     def configure_data_dir(self, new_data_dir: Path, runner: CommandRunner) -> Path | None:
         """Create encrypted db/data + storage dirs and write docker-compose.override.yml."""
+        if not runner.dry_run:
+            self.prepare_data_dir(new_data_dir)
         db_data_dir = new_data_dir / "db" / "data"
         storage_dir = new_data_dir / "storage"
-        if not runner.dry_run:
-            db_data_dir.mkdir(parents=True, exist_ok=True)
-            storage_dir.mkdir(parents=True, exist_ok=True)
 
         target = self.config_path()
         if target is None:
@@ -271,13 +274,7 @@ class SupabaseEngine(DatabaseEngine):
 
         with tempfile.TemporaryDirectory(prefix="lockdown-supabase-restore-") as tmpdir:
             extract_root = Path(tmpdir)
-            with tarfile.open(dump_path, mode="r:gz") as tar:
-                # Guard against path traversal inside archive members.
-                for member in tar.getmembers():
-                    member_path = (extract_root / member.name).resolve()
-                    if not str(member_path).startswith(str(extract_root.resolve()) + os.sep) and member_path != extract_root.resolve():
-                        raise EngineError(f"Unsafe path in Supabase backup archive: {member.name}")
-                tar.extractall(extract_root, filter="data")
+            safe_extract_tar_gz(dump_path, extract_root, label="Supabase backup")
 
             sql_path = extract_root / "db.sql"
             if not sql_path.is_file():

@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from lockdown.crypto.keys import generate_passphrase, read_keyfile_checked, write_keyfile_atomic
+from lockdown.crypto.keyfile import generate_passphrase, read_keyfile_checked, write_keyfile_atomic
 from lockdown.errors import CommandError, CryptoError, KeyProviderError, PrerequisiteError
 from lockdown.kms.base import KeyProvider
 from lockdown.system import CommandRunner, SubprocessRunner

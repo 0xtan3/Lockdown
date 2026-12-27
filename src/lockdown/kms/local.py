@@ -5,7 +5,7 @@ from __future__ import annotations
 import getpass
 from pathlib import Path
 
-from lockdown.crypto.keys import (
+from lockdown.crypto.keyfile import (
     generate_passphrase,
     read_keyfile_checked,
     write_keyfile_atomic,
@@ -18,6 +18,7 @@ class PromptKeyProvider(KeyProvider):
     """Interactive passphrase provider — never writes keys to disk."""
 
     name = "prompt"
+    interactive = True
 
     def get_key(self, instance_name: str, *, create: bool = False) -> bytes:
         try:

@@ -107,7 +107,7 @@ class TestLuksManager(unittest.TestCase):
             vol = self._loop_volume(Path(tmp))
             out = Path(tmp) / "hdr.bak"
 
-            # Case 1: loop already attached (e.g. during Provisioner.setup before luksOpen)
+            # Case 1: loop already attached (e.g. during Deployer.setup before luksOpen)
             reused_runner = FakeCommandRunner(
                 handler=lambda argv, _inp: CommandResult(
                     command=tuple(argv),

@@ -9,6 +9,7 @@ class KeyProvider(ABC):
     """Contract implemented by all local and external KMS key backends."""
 
     name: str
+    interactive: bool = False
 
     @abstractmethod
     def get_key(self, instance_name: str, *, create: bool = False) -> bytes:

@@ -1,4 +1,4 @@
-"""Tests for Provisioner orchestration, migration parity, rollback, and systemd templates."""
+"""Tests for Deployer orchestration, migration parity, rollback, and systemd templates."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ from unittest.mock import patch
 from fakes import FakeCommandRunner
 from lockdown.config import InstanceConfig, KmsConfig, ServiceConfig, VolumeConfig
 from lockdown.errors import MigrationError
-from lockdown.infra.provisioner import Provisioner
+from lockdown.infra.deploy import Deployer
 from lockdown.infra.systemd import render_systemd_units
 from lockdown.kms.local import KeyfileKeyProvider
-from lockdown.system import CommandResult
+from lockdown.system import CommandResult, is_os_root_device
 
 
-class TestProvisionerAndSystemd(unittest.TestCase):
+class TestDeployAndSystemd(unittest.TestCase):
     def test_render_systemd_units_prevents_unmounted_start(self) -> None:
         inst = InstanceConfig(
             name="pg-main",
@@ -100,30 +100,27 @@ class TestProvisionerAndSystemd(unittest.TestCase):
 
                 return handler
 
-            # First verify rollback when health check fails.
             fail_runner = FakeCommandRunner(handler=make_handler(healthy=False))
-            prov_fail = Provisioner(fail_runner, os_family="debian", unit_dir=root / "systemd")
+            deployer_fail = Deployer(fail_runner, os_family="debian", unit_dir=root / "systemd")
             with (
-                patch("lockdown.infra.provisioner.require_root"),
-                patch("lockdown.infra.provisioner.resolve_uid_gid", return_value=(None, None)),
-                patch("lockdown.infra.provisioner.os.chown"),
+                patch("lockdown.infra.deploy.require_root"),
+                patch("lockdown.infra.deploy.resolve_uid_gid", return_value=(None, None)),
+                patch("lockdown.infra.deploy.os.chown"),
                 self.assertRaises(MigrationError),
             ):
-                prov_fail.setup(inst, KeyfileKeyProvider(keyfile), config_path=yaml_path)
+                deployer_fail.setup(inst, KeyfileKeyProvider(keyfile), config_path=yaml_path)
 
-            # Original dir must be restored and config drop-in removed.
             self.assertTrue((src_dir / "PG_VERSION").is_file())
             self.assertFalse(cfg_file.exists())
 
-            # Now verify happy path succeeds completely.
             ok_runner = FakeCommandRunner(handler=make_handler(healthy=True))
-            prov_ok = Provisioner(ok_runner, os_family="debian", unit_dir=root / "systemd")
+            deployer_ok = Deployer(ok_runner, os_family="debian", unit_dir=root / "systemd")
             with (
-                patch("lockdown.infra.provisioner.require_root"),
-                patch("lockdown.infra.provisioner.resolve_uid_gid", return_value=(None, None)),
-                patch("lockdown.infra.provisioner.os.chown"),
+                patch("lockdown.infra.deploy.require_root"),
+                patch("lockdown.infra.deploy.resolve_uid_gid", return_value=(None, None)),
+                patch("lockdown.infra.deploy.os.chown"),
             ):
-                report = prov_ok.setup(inst, KeyfileKeyProvider(keyfile), config_path=yaml_path)
+                report = deployer_ok.setup(inst, KeyfileKeyProvider(keyfile), config_path=yaml_path)
 
             self.assertTrue(report.healthy)
             self.assertIsNotNone(report.migrated_from)
@@ -166,9 +163,9 @@ class TestProvisionerAndSystemd(unittest.TestCase):
                 return CommandResult(command=tuple(argv), returncode=0)
 
             runner = FakeCommandRunner(handler=handler)
-            prov = Provisioner(runner, os_family="debian", unit_dir=root / "systemd")
-            with patch("lockdown.infra.provisioner.require_root"):
-                report = prov.setup(
+            deployer = Deployer(runner, os_family="debian", unit_dir=root / "systemd")
+            with patch("lockdown.infra.deploy.require_root"):
+                report = deployer.setup(
                     inst,
                     KeyfileKeyProvider(keyfile),
                     config_path=yaml_path,
@@ -181,6 +178,18 @@ class TestProvisionerAndSystemd(unittest.TestCase):
             self.assertTrue((mount_pt / "supabase" / "storage").is_dir())
             self.assertIsNone(report.systemd_unit)
             self.assertFalse(any(c[0] in ("systemctl", "docker", "rsync") for c in runner.commands))
+
+    def test_is_os_root_device_does_not_confuse_sda1_with_sda10(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mounts = Path(tmp) / "mounts"
+            mounts.write_text("/dev/sda10 / ext4 rw 0 0\n", encoding="utf-8")
+            self.assertFalse(is_os_root_device(Path("/dev/sda1"), mounts))
+            self.assertTrue(is_os_root_device(Path("/dev/sda10"), mounts))
+            self.assertTrue(is_os_root_device(Path("/dev/sda"), mounts))
+
+            mounts.write_text("/dev/nvme0n1p1 /boot ext4 rw 0 0\n", encoding="utf-8")
+            self.assertTrue(is_os_root_device(Path("/dev/nvme0n1"), mounts))
+            self.assertFalse(is_os_root_device(Path("/dev/nvme0n1p2"), mounts))
 
 
 if __name__ == "__main__":

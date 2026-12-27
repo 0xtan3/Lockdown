@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from lockdown.config import VolumeConfig
+from lockdown.crypto.keyfile import secure_unlink
 from lockdown.errors import CommandError, CryptoError
 from lockdown.system import (
     CommandRunner,
@@ -22,8 +23,6 @@ from lockdown.system import (
 
 @dataclass(frozen=True)
 class LuksStatus:
-    """Snapshot of a configured LUKS2 volume's runtime state."""
-
     mapper_name: str
     mapper_path: str
     mode: str
@@ -35,21 +34,6 @@ class LuksStatus:
     cipher: str | None = None
     size_bytes: int | None = None
     used_bytes: int | None = None
-
-
-def _secure_unlink(path: Path) -> None:
-    """Best-effort overwrite and unlink for temporary secret files."""
-    try:
-        if path.is_file():
-            size = path.stat().st_size
-            with open(path, "r+b") as fh:
-                fh.write(b"\x00" * size)
-                fh.flush()
-                os.fsync(fh.fileno())
-    except OSError:
-        pass
-    finally:
-        path.unlink(missing_ok=True)
 
 
 class LuksManager:
@@ -354,8 +338,8 @@ class LuksManager:
                         ]
                     )
                 finally:
-                    _secure_unlink(old_file)
-                    _secure_unlink(new_file)
+                    secure_unlink(old_file)
+                    secure_unlink(new_file)
         finally:
             if attached_here and loop_dev:
                 self.detach_loop(loop_dev)

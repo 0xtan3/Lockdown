@@ -10,16 +10,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from lockdown.config import BackupConfig, InstanceConfig
-from lockdown.crypto.keys import (
+from lockdown.crypto.archive import (
     LDBK2_MAGIC,
     LDBK_MAGIC,
     decrypt_bytes,
     decrypt_bytes_with_private_key,
     encrypt_bytes,
     encrypt_bytes_with_cert,
-    write_keyfile_atomic,
 )
-from lockdown.crypto.luks import _secure_unlink
+from lockdown.crypto.keyfile import secure_unlink, write_keyfile_atomic
 from lockdown.engines.base import DatabaseEngine
 from lockdown.engines.registry import get_engine
 from lockdown.errors import BackupError, CryptoError
@@ -98,6 +97,11 @@ def create_backup(
             "Provide either a public X.509 certificate (--public-cert / backup.public_cert_path) "
             "or a backup passphrase."
         )
+    if upload and not backup_cfg.remote_enabled:
+        raise BackupError(
+            "Remote upload requested, but backup remote_user/remote_host/remote_path "
+            "are not configured."
+        )
     encryption_mode = "LDBK2" if resolved_cert is not None else "LDBK1"
     adapter = engine or get_engine(instance.service)
     dest_dir = output_dir or Path(backup_cfg.directory)
@@ -110,14 +114,7 @@ def create_backup(
         dump_res = adapter.dump(raw_dump_path, data_dir, runner)
 
         if runner.dry_run:
-            uploaded_to = None
-            if upload:
-                if not backup_cfg.remote_enabled:
-                    raise BackupError(
-                        "Remote upload requested, but backup remote_user/remote_host/remote_path "
-                        "are not configured."
-                    )
-                uploaded_to = _upload_scp(archive_path, backup_cfg, runner)
+            uploaded_to = _upload_scp(archive_path, backup_cfg, runner) if upload else None
             return BackupResult(
                 archive_path=archive_path,
                 sha256="dry-run",
@@ -132,7 +129,7 @@ def create_backup(
         except OSError as exc:
             raise BackupError(f"Failed to read dump output {raw_dump_path}: {exc}") from exc
         finally:
-            _secure_unlink(raw_dump_path)
+            secure_unlink(raw_dump_path)
 
     digest = hashlib.sha256(payload).hexdigest()
     manifest = {
@@ -161,14 +158,7 @@ def create_backup(
     except (OSError, CryptoError) as exc:
         raise BackupError(str(exc)) from exc
 
-    uploaded_to = None
-    if upload:
-        if not backup_cfg.remote_enabled:
-            raise BackupError(
-                "Remote upload requested, but backup remote_user/remote_host/remote_path "
-                "are not configured."
-            )
-        uploaded_to = _upload_scp(archive_path, backup_cfg, runner)
+    uploaded_to = _upload_scp(archive_path, backup_cfg, runner) if upload else None
 
     pruned = _prune_old_backups(dest_dir, instance.name, backup_cfg.retention_count)
     return BackupResult(
@@ -256,7 +246,7 @@ def restore_backup(
         try:
             adapter.restore(restore_file, data_dir, runner)
         finally:
-            _secure_unlink(restore_file)
+            secure_unlink(restore_file)
 
     return RestoreResult(
         archive_path=archive_path,

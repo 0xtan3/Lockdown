@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from lockdown.crypto.keys import generate_passphrase, read_keyfile_checked
+from lockdown.crypto.keyfile import generate_passphrase, read_keyfile_checked
 from lockdown.errors import CryptoError, KeyProviderError
 from lockdown.kms.base import KeyProvider
 
@@ -142,9 +142,9 @@ class VaultKeyProvider(KeyProvider):
             with resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
+            exc.close()
             if allow_404 and exc.code == 404:
                 return None
-            # Do not echo request headers or secret response bodies in error messages.
             raise KeyProviderError(
                 f"Vault request failed ({method} {api_path}): HTTP {exc.code}."
             ) from exc

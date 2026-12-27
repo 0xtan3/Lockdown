@@ -2,13 +2,28 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+import tarfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 
 from lockdown.config import ServiceConfig
+from lockdown.errors import EngineError
 from lockdown.system import CommandRunner
+
+
+def safe_extract_tar_gz(archive_path: Path, dest_dir: Path, *, label: str = "backup") -> None:
+    """Extract a .tar.gz archive after rejecting any member escaping dest_dir."""
+    root = dest_dir.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(archive_path, mode="r:gz") as tar:
+        for member in tar.getmembers():
+            target = (dest_dir / member.name).resolve()
+            if target != root and not str(target).startswith(str(root) + os.sep):
+                raise EngineError(f"Unsafe path in {label} archive: {member.name}")
+        tar.extractall(dest_dir, filter="data")
 
 
 @dataclass(frozen=True)
@@ -71,8 +86,12 @@ class DatabaseEngine(ABC):
         """In-container data path used by `export-compose`."""
 
     def data_dir_on_mount(self, mount_point: Path) -> Path:
-        """Subdirectory inside the LUKS2 mount (keeps data isolated from lost+found)."""
+        # Keep DB files in a subdir so ext4 lost+found never interferes with initdb.
         return mount_point / self.data_subdir
+
+    def prepare_data_dir(self, data_dir: Path) -> None:
+        """Create any engine-specific subdirectories inside data_dir."""
+        data_dir.mkdir(parents=True, exist_ok=True)
 
     @abstractmethod
     def install(self, runner: CommandRunner) -> None:

@@ -22,14 +22,18 @@ class PostgreSQLEngine(DatabaseEngine):
         if self.config.version:
             return self.config.version
         base = Path("/etc/postgresql") if self.os_family == "debian" else Path("/var/lib/pgsql")
-        if base.is_dir():
-            versions = sorted(
-                (p.name for p in base.iterdir() if p.is_dir() and p.name.replace(".", "").isdigit()),
-                reverse=True,
-            )
-            if versions:
-                return versions[0]
-        return None
+        if not base.is_dir():
+            return None
+
+        def _ver_key(name: str) -> tuple[int, ...]:
+            return tuple(int(part) for part in name.split("."))
+
+        versions = [
+            p.name
+            for p in base.iterdir()
+            if p.is_dir() and all(part.isdigit() for part in p.name.split("."))
+        ]
+        return max(versions, key=_ver_key) if versions else None
 
     def service_name(self) -> str:
         if self.config.service_name:
@@ -100,10 +104,7 @@ class PostgreSQLEngine(DatabaseEngine):
             backup = self._backup_existing_file(target, runner)
             if not runner.dry_run:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(
-                    "# Managed by Lockdown v2.0 — do not edit manually.\n" + line,
-                    encoding="utf-8",
-                )
+                target.write_text("# Managed by Lockdown\n" + line, encoding="utf-8")
             return backup
 
         backup = self._backup_existing_file(target, runner)

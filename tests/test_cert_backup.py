@@ -23,7 +23,7 @@ from lockdown.config import (
     ServiceConfig,
     VolumeConfig,
 )
-from lockdown.crypto.keys import (
+from lockdown.crypto.archive import (
     LDBK2_MAGIC,
     decrypt_bytes_with_private_key,
     encrypt_bytes_with_cert,
@@ -232,7 +232,7 @@ class TestCertBackup(unittest.TestCase):
                     )
                 ]
             )
-            results = run_doctor(FakeCommandRunner(), cfg)
+            results = run_doctor(cfg)
             cert_check = next(r for r in results if r.name == "backup cert (pg-audit)")
             key_check = next(r for r in results if r.name == "backup key (pg-audit)")
             self.assertEqual(cert_check.status, "ok")

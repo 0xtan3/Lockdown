@@ -1,6 +1,6 @@
-"""Cryptographic primitives, keyfiles, and LUKS2 management."""
+"""Cryptographic helpers, backup archive envelopes, and LUKS2 management."""
 
-from lockdown.crypto.keys import (
+from lockdown.crypto.archive import (
     LDBK2_MAGIC,
     LDBK_MAGIC,
     cert_fingerprint_sha256,
@@ -9,10 +9,13 @@ from lockdown.crypto.keys import (
     encrypt_bytes,
     encrypt_bytes_with_cert,
     generate_backup_certificate,
+    is_private_key_encrypted,
+)
+from lockdown.crypto.keyfile import (
     generate_key_bytes,
     generate_passphrase,
-    is_private_key_encrypted,
     read_keyfile_checked,
+    secure_unlink,
     write_keyfile_atomic,
 )
 from lockdown.crypto.luks import LuksManager, LuksStatus
@@ -32,5 +35,6 @@ __all__ = [
     "generate_passphrase",
     "is_private_key_encrypted",
     "read_keyfile_checked",
+    "secure_unlink",
     "write_keyfile_atomic",
 ]

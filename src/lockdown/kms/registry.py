@@ -1,4 +1,4 @@
-"""Key provider registry and documented extension stubs for remaining cloud KMS backends."""
+"""Key provider registry."""
 
 from __future__ import annotations
 
@@ -13,25 +13,22 @@ from lockdown.kms.tpm2 import Tpm2KeyProvider
 from lockdown.kms.vault import VaultKeyProvider
 from lockdown.system import CommandRunner
 
-_STUB_INSTALL_HINTS: dict[str, tuple[str, str]] = {
+_UNIMPLEMENTED: dict[str, tuple[str, str]] = {
     "gcp-kms": ("Google Cloud KMS", "pip install 'lockdown[gcp]'"),
     "azure-kv": ("Azure Key Vault", "pip install 'lockdown[azure]'"),
 }
 
 
-class PlannedExternalKeyProvider(KeyProvider):
-    """Explicit placeholder for unimplemented external KMS backends."""
-
-    def __init__(self, provider_name: str, options: dict[str, object] | None = None) -> None:
+class StubKeyProvider(KeyProvider):
+    def __init__(self, provider_name: str) -> None:
         self.name = provider_name
-        self.options = options or {}
 
     def _raise(self) -> None:
-        label, hint = _STUB_INSTALL_HINTS.get(self.name, (self.name, "see Lockdown docs"))
+        label, hint = _UNIMPLEMENTED[self.name]
         raise KeyProviderError(
-            f"KMS provider '{self.name}' ({label}) is a planned plugin stub in v2.0. "
-            f"Use 'prompt', 'keyfile', 'vault', 'aws-kms', or 'tpm2' today, "
-            f"or implement the adapter after: {hint}."
+            f"KMS provider '{self.name}' ({label}) is a stub not yet implemented. "
+            f"Use 'prompt', 'keyfile', 'vault', 'aws-kms', or 'tpm2' instead, "
+            f"or add the adapter after: {hint}."
         )
 
     def get_key(self, instance_name: str, *, create: bool = False) -> bytes:
@@ -42,17 +39,15 @@ class PlannedExternalKeyProvider(KeyProvider):
         self._raise()
 
     def describe(self) -> str:
-        label, _hint = _STUB_INSTALL_HINTS.get(self.name, (self.name, ""))
-        return f"{self.name} ({label} — plugin stub)"
+        label, _ = _UNIMPLEMENTED[self.name]
+        return f"{self.name} ({label}, stub)"
 
 
 def list_providers() -> list[str]:
-    """Return all known KMS provider identifiers."""
-    return ["prompt", "keyfile", "vault", "aws-kms", "tpm2", *_STUB_INSTALL_HINTS.keys()]
+    return ["prompt", "keyfile", "vault", "aws-kms", "tpm2", *_UNIMPLEMENTED.keys()]
 
 
 def build_key_provider(cfg: KmsConfig, *, runner: CommandRunner | None = None) -> KeyProvider:
-    """Instantiate the configured KeyProvider."""
     if cfg.provider == "prompt":
         return PromptKeyProvider()
     if cfg.provider == "keyfile":
@@ -66,6 +61,6 @@ def build_key_provider(cfg: KmsConfig, *, runner: CommandRunner | None = None) -
         return AwsKmsKeyProvider.from_options(cfg.options)
     if cfg.provider == "tpm2":
         return Tpm2KeyProvider.from_options(cfg.options, runner=runner)
-    if cfg.provider in _STUB_INSTALL_HINTS:
-        return PlannedExternalKeyProvider(cfg.provider, cfg.options)
+    if cfg.provider in _UNIMPLEMENTED:
+        return StubKeyProvider(cfg.provider)
     raise KeyProviderError(f"Unsupported KMS provider: '{cfg.provider}'.")

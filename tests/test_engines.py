@@ -37,6 +37,21 @@ class TestEngines(unittest.TestCase):
             self.assertTrue(healthy)
             self.assertEqual(runner.commands[-1], ["pg_isready", "-p", "5433"])
 
+    def test_postgresql_version_detection_sorts_numerically(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "9.6").mkdir()
+            (root / "16").mkdir()
+            engine = get_engine(ServiceConfig(engine="postgresql"), os_family="debian")
+            from unittest.mock import patch
+
+            real_path = Path
+            with patch(
+                "lockdown.engines.postgresql.Path",
+                side_effect=lambda p: root if p == "/etc/postgresql" else real_path(p),
+            ):
+                self.assertEqual(engine._detected_version(), "16")
+
     def test_mongodb_updates_yaml_preserving_other_keys(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "mongod.conf"
