@@ -16,7 +16,7 @@ def _default_boto3_client(region: str | None) -> Any:
         import boto3  # type: ignore[import-not-found]
     except ImportError as exc:
         raise KeyProviderError(
-            "AWS KMS provider requires boto3. Install it with: pip install 'lockdown[aws]'."
+            "AWS KMS provider requires boto3. Install it with: pip install 'lockdownctl[aws]'."
         ) from exc
     return boto3.client("kms", region_name=region) if region else boto3.client("kms")
 

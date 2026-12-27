@@ -59,6 +59,10 @@ sudo apt update && sudo apt install -y cryptsetup util-linux e2fsprogs rsync pyt
 ### Install Lockdown
 
 ```bash
+# Recommended once published on PyPI (installs both `lockdown` and `lockdownctl` commands)
+pipx install lockdownctl
+
+# Or install from source
 git clone https://github.com/0xtan3/Lockdown.git
 cd Lockdown
 python3 -m venv .venv

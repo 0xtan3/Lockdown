@@ -3,8 +3,8 @@ requires = ["setuptools==84.2.1", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lockdown"
-version = "2.0.0"
+name = "lockdownctl"
+version = "2.0.1"
 description = "Data-at-rest encryption and database infrastructure manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, Redis, Qdrant, and custom services."
 readme = "README.md"
 license = "MIT"
@@ -23,6 +23,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Security :: Cryptography",
     "Topic :: Database",
     "Topic :: System :: Systems Administration",
@@ -48,9 +49,13 @@ azure = ["azure-keyvault-keys~=4.9", "azure-identity~=1.16"]
 
 [project.scripts]
 lockdown = "lockdown.cli:main"
+lockdownctl = "lockdown.cli:main"
 
 [project.urls]
+Homepage = "https://github.com/0xtan3/Lockdown"
 Repository = "https://github.com/0xtan3/Lockdown"
+Issues = "https://github.com/0xtan3/Lockdown/issues"
+Releases = "https://github.com/0xtan3/Lockdown/releases"
 
 [tool.setuptools.packages.find]
 where = ["src"]

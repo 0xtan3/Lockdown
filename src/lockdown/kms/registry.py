@@ -14,8 +14,8 @@ from lockdown.kms.vault import VaultKeyProvider
 from lockdown.system import CommandRunner
 
 _UNIMPLEMENTED: dict[str, tuple[str, str]] = {
-    "gcp-kms": ("Google Cloud KMS", "pip install 'lockdown[gcp]'"),
-    "azure-kv": ("Azure Key Vault", "pip install 'lockdown[azure]'"),
+    "gcp-kms": ("Google Cloud KMS", "pip install 'lockdownctl[gcp]'"),
+    "azure-kv": ("Azure Key Vault", "pip install 'lockdownctl[azure]'"),
 }
 
 
