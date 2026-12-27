@@ -1,13 +1,11 @@
 <div align="center">
-<img src="logo.png" alt="Lockdown Logo" width="220">
+<img src="assets/logo.png" alt="Lockdown" width="280">
 
-# LOCKDOWN
-
-**LUKS2 data-at-rest encryption & database infra manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, Redis, and Qdrant.**
+**Data-at-rest encryption & database infra manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, Redis, and Qdrant.**
 
 [![CI](https://github.com/0xtan3/Lockdown/actions/workflows/ci.yml/badge.svg)](https://github.com/0xtan3/Lockdown/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/0xtan3/Lockdown?display_name=tag)](https://github.com/0xtan3/Lockdown/releases)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/downloads/)
-[![LUKS2](https://img.shields.io/badge/encryption-LUKS2%20%7C%20AES--256--XTS-2ea44f.svg)](https://gitlab.com/cryptsetup/cryptsetup)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>

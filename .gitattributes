@@ -1,0 +1,5 @@
+# Keep GitHub language statistics focused on application source code.
+*.j2 linguist-detectable=false
+*.yaml linguist-detectable=false
+*.yml linguist-detectable=false
+assets/** linguist-vendored
