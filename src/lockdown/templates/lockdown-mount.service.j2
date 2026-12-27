@@ -1,0 +1,17 @@
+[Unit]
+Description=Lockdown LUKS2 encrypted volume for {{ instance_name }}
+DefaultDependencies=no
+After=local-fs-pre.target systemd-udevd.service
+Before=local-fs.target{% if service_unit %} {{ service_unit }}.service{% endif %}
+Conflicts=umount.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart={{ lockdown_bin }} --config {{ config_path }} --instance {{ instance_name }} open
+ExecStop={{ lockdown_bin }} --config {{ config_path }} --instance {{ instance_name }} close
+TimeoutStartSec=120
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

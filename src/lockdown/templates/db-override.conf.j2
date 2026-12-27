@@ -1,0 +1,5 @@
+# Managed by Lockdown v2.0 — prevents {{ service_unit }} from starting on an unmounted path.
+[Unit]
+Requires={{ mount_unit }}
+After={{ mount_unit }}
+RequiresMountsFor={{ mount_point }}
