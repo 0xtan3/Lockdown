@@ -1,42 +1,62 @@
 <div align="center">
-<img src="logo.png" alt="Lockdown Logo">
+<img src="logo.png" alt="Lockdown Logo" width="220">
+
+# LOCKDOWN
+
+**LUKS2 data-at-rest encryption & database infra manager for PostgreSQL, MongoDB, MySQL/MariaDB, and self-hosted Supabase.**
+
+[![CI](https://github.com/0xtan3/Lockdown/actions/workflows/ci.yml/badge.svg)](https://github.com/0xtan3/Lockdown/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/downloads/)
+[![LUKS2](https://img.shields.io/badge/encryption-LUKS2%20%7C%20AES--256--XTS-2ea44f.svg)](https://gitlab.com/cryptsetup/cryptsetup)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 </div>
 
-# LOCKDOWN v2.0: LUKS2 Data-at-Rest Encryption & Database Infra Manager
+---
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
+Upstream **PostgreSQL** has no built-in transparent data encryption (TDE), and **MongoDB Community Edition** does not include WiredTiger encryption at rest. **Lockdown** puts battle-tested **LUKS2** block encryption underneath your database data directories—handling provisioning, safe migration, `systemd` boot ordering, Docker Compose exports, key rotation, and encrypt-only backups from a single `lockdown.yaml`.
 
-Lockdown is a Python CLI tool that manages **LUKS2 data-at-rest encryption** and end-to-end Linux infrastructure setup for **PostgreSQL**, **MongoDB**, **MySQL/MariaDB**, **self-hosted Supabase**, and **generic stateful services** from a single Pydantic-validated `lockdown.yaml`.
+## Why Lockdown?
 
-> Upstream PostgreSQL does not ship built-in transparent data encryption (TDE), and MongoDB Community Edition does not include WiredTiger encryption at rest. Placing LUKS2 underneath each service's data directory gives uniform, battle-tested block encryption across all of them.
+| Capability | Manual `cryptsetup` scripts | Enterprise DB TDE | **Lockdown v2.0** |
+| :--- | :---: | :---: | :---: |
+| Works with Postgres, MongoDB Community, MySQL & Supabase | Manual per DB | License / Enterprise only | **Yes — one config** |
+| Rollback-safe data migration (`rsync -aHAX` + parity check) | No | N/A | **Built-in** |
+| Prevents DB starting onto unmounted directory (`systemd` drop-in) | Easy to forget | N/A | **Automatic** |
+| Safe LUKS2 key rotation (`verify → add → verify → remove`) | Manual | Varies | **Built-in** |
+| Encrypt-only asymmetric backups (`.ldbk` via X.509 RSA-4096) | No | Paid add-on | **Free & built-in** |
+| Docker Compose export (`--volume-only` + hardened templates) | No | N/A | **Built-in** |
+| `--dry-run`, secret redaction & `lockdown doctor` | No | N/A | **Built-in** |
 
-## What's New in v2.0 (Python Rewrite)
+## Architecture
 
-- **Clean Python 3.11+ package** (`click`, `rich`, `pydantic`, `PyYAML`, `cryptography`, `Jinja2`).
-- **Safe execution**: All external commands run via `argv` lists with `shell=False`; passphrases flow strictly over `stdin` or short-lived `0600` temp files (never CLI arguments or logs).
-- **Full LUKS2 lifecycle**: Loop-backed images (sparse/preallocated, online resize) and raw block devices, `losetup -f --show`, ordered teardown (`umount` → `luksClose` → `losetup -d`), `0600` header backups, and verified key rotation (`verify old` → `add new` → `verify new` → `remove old`).
-- **Database engine adapters**:
-  - `postgresql`: Cluster version detection, `conf.d/99-lockdown.conf`, `pg_isready`, `pg_dumpall`/`psql`.
-  - `mongodb`: Safe YAML rewrite of `storage.dbPath` in `mongod.conf`, `mongosh` ping, `mongodump`/`mongorestore`.
-  - `mysql`: `99-lockdown.cnf` `datadir` drop-in, `mysqladmin ping`, `mysqldump`/`mysql`.
-  - `supabase`: Self-hosted Docker Compose Supabase — encrypts both `db/data` (PostgreSQL) and `storage/` (uploaded bucket objects) via a generated `docker-compose.override.yml`, bundles both into one `.ldbk` backup archive, and exports `db` + `storage` Compose services.
-  - `generic`: Any service/directory (Redis, SQLite, uploads) with consistent stop/tar/start backups.
-- **Rollback-safe migration**: Migrates existing DB data via `rsync -aHAX`, verifies file count and byte parity, retains `<orig>.lockdown-backup-<timestamp>` until health check passes, and rolls back automatically on failure.
-- **Whole-infra provisioning**:
-  - Generates `systemd` mount ordering units (`RequiresMountsFor=`, `Requires=`, `After=`) so databases cannot start onto an unmounted directory.
-  - Generates hardened `docker-compose.yml` + `.env.example` wired to encrypted host volumes (`lockdown export-compose`).
-- **Authenticated encrypted backups (`.ldbk`)**:
-  - **Asymmetric encrypt-only (`LDBK2`)**: Encrypt backups with an **X.509 RSA public certificate** (`lockdown generate-cert` — free self-signed cert) using **RSA-OAEP-SHA256 + AES-256-GCM** so DB servers can never decrypt past backups.
-  - **Passphrase (`LDBK1`)**: `scrypt` + **AES-256-GCM** with authenticated JSON manifest, SHA-256 verification, retention pruning, and optional SCP upload.
-- **Pluggable KMS interface**: Ships with `prompt` (in-memory only) and `keyfile` (atomic `0600` permissions checked on every read), plus extension stubs for `vault`, `aws-kms`, `gcp-kms`, `azure-kv`, and `tpm2`.
+```mermaid
+flowchart LR
+    Config["lockdown.yaml\n(Pydantic v2)"] --> CLI["lockdown CLI\n(Click + Rich)"]
+    CLI --> Prov["Provisioner\n(migrate + rollback)"]
+    CLI --> Backup["Backups (.ldbk)\nLDBK1 / LDBK2"]
+    CLI --> Compose["Docker Compose\nexport-compose"]
+
+    Prov --> KMS["KeyProvider\nprompt | keyfile | KMS*"]
+    Prov --> LUKS["LUKS2 Manager\nloop / raw block"]
+    Prov --> Systemd["systemd\nRequiresMountsFor"]
+    Prov --> Engines["DB Adapters\nPG | Mongo | MySQL | Supabase | Generic"]
+
+    Backup --> Engines
+    Backup --> Crypto["AES-256-GCM\nscrypt / RSA-OAEP"]
+```
+
+*\*External KMS backends (`vault`, `aws-kms`, `gcp-kms`, `azure-kv`, `tpm2`) are defined as pluggable stubs ready for integration.*
 
 ## Installation
 
-### System Prerequisites (Linux host)
+### Host Prerequisites (Linux)
 
-- Python 3.11+
-- `cryptsetup` (LUKS2), `util-linux` (`losetup`, `mount`), `e2fsprogs` (`mkfs.ext4`) or `xfsprogs` (`mkfs.xfs`), `rsync`
-- Optional: `systemd`, `docker`, database client/server packages
+```bash
+sudo apt update && sudo apt install -y cryptsetup util-linux e2fsprogs rsync python3-venv
+```
+
+*(Install `xfsprogs` if using `filesystem: xfs`.)*
 
 ### Install Lockdown
 
@@ -48,78 +68,112 @@ source .venv/bin/activate
 pip install .
 ```
 
-For development and tests:
+Check your host immediately:
 
 ```bash
-pip install -e ".[dev]"
+sudo .venv/bin/lockdown doctor
 ```
 
 ## Quickstart
 
-1. **Check host prerequisites**:
+### 1. Native Linux Database (PostgreSQL / MongoDB / MySQL)
 
-   ```bash
-   lockdown doctor
-   ```
+```bash
+# Generate validated config (or copy lockdown.yaml.example)
+sudo .venv/bin/lockdown init \
+  --engine postgresql \
+  --name pg-main \
+  --mount /mnt/lockdown/pg-main \
+  --size 20G \
+  --kms keyfile \
+  --install-packages
 
-2. **Generate a configuration** (or copy [lockdown.yaml.example](lockdown.yaml.example)):
+# Preview every command safely, then apply
+sudo .venv/bin/lockdown --dry-run setup
+sudo .venv/bin/lockdown setup
+sudo .venv/bin/lockdown status
+```
 
-   ```bash
-   lockdown init \
-     --engine postgresql \
-     --name pg-main \
-     --mount /mnt/lockdown/pg-main \
-     --size 20G \
-     --kms keyfile
-   ```
+Use `--mode block --device /dev/nvme1n1` for a dedicated disk/EBS volume instead of a loop image.
 
-3. **Preview and run setup**:
+### 2. Docker Compose (PostgreSQL / MongoDB / MySQL / Supabase)
 
-   ```bash
-   lockdown --dry-run setup
-   sudo lockdown setup
-   ```
+```bash
+# Initialize without host package installs
+sudo .venv/bin/lockdown init \
+  --engine supabase \
+  --name supa-main \
+  --mount /mnt/lockdown/supa-main \
+  --size 50G \
+  --sparse \
+  --kms keyfile \
+  --no-systemd
 
-4. **Day-2 operations**:
+# Provision ONLY the LUKS2 volume + subdirectories (skips host DB service checks)
+sudo .venv/bin/lockdown setup --volume-only
 
-   ```bash
-   sudo lockdown status
-   # Optional (free): generate a self-signed backup cert on a trusted/offline machine
-   lockdown generate-cert --cert ./backup-pub.pem --key ./backup-priv.pem
-   # Copy ONLY backup-pub.pem to the DB server for encrypt-only backups:
-   sudo lockdown backup --public-cert /etc/lockdown/certs/backup-pub.pem
-   # Restore later using the off-host private key (or passphrase for LDBK1):
-   sudo lockdown restore --file /var/backups/lockdown/pg-main/pg-main-20260101T000000Z.ldbk --private-key ./backup-priv.pem
-   sudo lockdown rotate-key
-   sudo lockdown resize --size 40G
-   sudo lockdown header-backup
-   sudo lockdown close --stop-service   # alias: lock
-   sudo lockdown open --start-service   # alias: unlock
-   ```
+# Export hardened docker-compose.yml + .env.example wired to the encrypted mount
+.venv/bin/lockdown export-compose --output-dir ./deploy
+```
 
-5. **Docker Compose export**:
+> Always run `sudo lockdown open` **before** `docker compose up -d`, and `docker compose down` **before** `sudo lockdown close`.
 
-   ```bash
-   lockdown export-compose --output-dir ./deploy
-   ```
+### 3. Encrypt-Only Backups (`LDBK2` — free self-signed cert)
+
+Generate a keypair on a **trusted/offline machine** (no paid CA needed):
+
+```bash
+lockdown generate-cert --cert ./backup-pub.pem --key ./backup-priv.pem
+```
+
+Copy **only** `backup-pub.pem` to the DB server. Even if the DB host is compromised, past backups stay unreadable without `backup-priv.pem`:
+
+```bash
+sudo .venv/bin/lockdown backup --public-cert /etc/lockdown/certs/backup-pub.pem
+sudo .venv/bin/lockdown restore --file <archive.ldbk> --private-key ./backup-priv.pem
+```
+
+## Day-2 Commands
+
+```bash
+sudo .venv/bin/lockdown status
+sudo .venv/bin/lockdown rotate-key           # verify old -> add new -> verify new -> remove old
+sudo .venv/bin/lockdown resize --size 40G    # grow loop image + LUKS2 + ext4/xfs online
+sudo .venv/bin/lockdown header-backup        # 0600 LUKS2 header backup
+sudo .venv/bin/lockdown close --stop-service # umount -> luksClose -> losetup -d (alias: lock)
+sudo .venv/bin/lockdown open --start-service # alias: unlock
+sudo .venv/bin/lockdown destroy --confirm    # confirmation-gated teardown
+```
+
+## Supported Engines
+
+| Engine | What Lockdown Manages |
+| :--- | :--- |
+| `postgresql` | Cluster detection, `conf.d/99-lockdown.conf`, `pg_isready`, `pg_dumpall`/`psql` |
+| `mongodb` | Safe YAML rewrite of `storage.dbPath` in `mongod.conf`, `mongosh` ping, `mongodump`/`mongorestore` |
+| `mysql` | `99-lockdown.cnf` `datadir` drop-in, `mysqladmin ping`, `mysqldump`/`mysql` |
+| `supabase` | Self-hosted `db/data` + `storage/` via `docker-compose.override.yml`, combined `db.sql` + `storage/` `.ldbk` backups |
+| `generic` | Any stateful directory/service (Redis, SQLite, uploads) with stop/`tar`/start consistency |
 
 ## Security Model
 
-- Plaintext keys are **never** written to `./data/initial_password` like v1.0.
-- `kms.provider: prompt` keeps passphrases strictly in memory.
-- `kms.provider: keyfile` creates files atomically with `0600` permissions and refuses to read group- or world-readable keyfiles.
-- Encrypted backups (`LDBK1`) derive keys via `scrypt` (`n=2^15, r=8, p=1`) and protect both ciphertext and metadata manifest with **AES-256-GCM** AAD authentication.
-- `setup` refuses to format block devices backing `/`, `/boot`, `/usr`, `/var`, `/etc`, or any currently mounted path.
-- `lockdown.sh` and the original v1.0 Bash scripts remain preserved in git history on branch `Lockdown_v1.0`.
+- All external commands execute with `shell=False`; passphrases travel strictly over `stdin` or zero-wiped `0600` temporary files.
+- `kms.provider: prompt` keeps passphrases in memory only; `keyfile` enforces atomic `0600` creation and refuses group/world-readable files.
+- Refuses to format block devices backing `/`, `/boot`, `/usr`, `/var`, `/etc`, or currently mounted paths.
+- Back up your **keyfile / private backup key** and **LUKS2 header backup** off-host. See [SECURITY.md](SECURITY.md) for the full threat model and vulnerability reporting process.
 
-## Running Tests
+## Roadmap
 
-```bash
-python3 -m unittest discover -s tests -v
-# or with pytest:
-pytest
-```
+- [x] Python v2.0 rewrite with Pydantic v2, `dry-run`, rollback-safe migration & `systemd` drop-ins
+- [x] PostgreSQL, MongoDB, MySQL/MariaDB, self-hosted Supabase & generic adapters
+- [x] Asymmetric encrypt-only `LDBK2` backups & `lockdown generate-cert`
+- [x] `setup --volume-only` for Docker Compose workflows & real LUKS2 CI integration tests
+- [ ] HashiCorp Vault / OpenBao (`vault`) KMS adapter (with optional mTLS)
+- [ ] AWS KMS (`aws-kms`) & TPM2 (`tpm2`) unlock backends
+- [ ] PyPI release & terminal demo GIF
 
-## License
+## Contributing & License
 
-MIT License — see [LICENSE](LICENSE).
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Licensed under the **MIT License** — see [LICENSE](LICENSE).
+Legacy v1.0 Bash scripts remain preserved in git history on branch `Lockdown_v1.0`.

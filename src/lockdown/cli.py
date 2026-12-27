@@ -248,8 +248,13 @@ def cmd_doctor(app: AppContext) -> None:
 
 
 @cli.command("setup")
+@click.option(
+    "--volume-only",
+    is_flag=True,
+    help="Create/mount only the LUKS2 volume and data subdirs (ideal for Docker Compose hosts).",
+)
 @click.pass_obj
-def cmd_setup(app: AppContext) -> None:
+def cmd_setup(app: AppContext, volume_only: bool) -> None:
     """Provision LUKS2 volumes, migrate DB data safely, configure services, and install systemd units."""
     cfg = app.load_cfg()
     selected = cfg.select_instances(app.instance_name)
@@ -258,7 +263,12 @@ def cmd_setup(app: AppContext) -> None:
 
     for inst in selected:
         provider = build_key_provider(inst.kms)
-        report = provisioner.setup(inst, provider, config_path=app.config_path)
+        report = provisioner.setup(
+            inst,
+            provider,
+            config_path=app.config_path,
+            volume_only=volume_only,
+        )
         lines = [
             f"Engine: [cyan]{report.engine}[/cyan]",
             f"Mapper: [bold]/dev/mapper/{report.mapper_name}[/bold]",

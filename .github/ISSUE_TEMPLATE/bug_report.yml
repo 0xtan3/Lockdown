@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Lockdown
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. lockdown init ...
+        2. sudo lockdown setup ...
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Database / Service engine
+      options:
+        - postgresql
+        - mongodb
+        - mysql
+        - supabase
+        - generic
+        - N/A
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - OS & kernel (e.g. Ubuntu 24.04, 6.8)
+        - Python version
+        - Lockdown version
+        - cryptsetup --version
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Logs / error output (redact any secrets or keys!)
+      render: shell

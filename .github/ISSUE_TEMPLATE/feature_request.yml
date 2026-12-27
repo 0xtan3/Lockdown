@@ -1,0 +1,29 @@
+name: Feature request
+description: Propose a new database engine, KMS provider, or workflow improvement
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Database / service engine
+        - KMS / secrets provider
+        - Backup & restore
+        - Infrastructure (systemd / Docker / Cloud)
+        - CLI / UX
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the CLI, config schema, or behavior you envision.

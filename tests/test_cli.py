@@ -44,10 +44,11 @@ class TestCli(unittest.TestCase):
 
             setup_res = runner.invoke(
                 cli,
-                ["--config", str(cfg_path), "--dry-run", "setup"],
+                ["--config", str(cfg_path), "--dry-run", "setup", "--volume-only"],
             )
             self.assertEqual(setup_res.exit_code, 0, setup_res.output)
             self.assertIn("Setup complete: pg-dev", setup_res.output)
+            self.assertIn("volume-only", setup_res.output)
 
             compose_dir = Path(tmp) / "compose"
             comp_res = runner.invoke(

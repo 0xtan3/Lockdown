@@ -1,0 +1,142 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Unit Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Lockdown
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Bytecode compile check
+        run: python -m compileall -q src tests
+
+      - name: Run unit & CLI test suite
+        run: PYTHONPATH=src:tests python -m unittest discover -s tests -v
+
+      - name: Validate exported Docker Compose config
+        run: |
+          lockdown --config lockdown.yaml.example export-compose --output-dir /tmp/lockdown-compose
+          docker compose --env-file /tmp/lockdown-compose/.env.example -f /tmp/lockdown-compose/docker-compose.yml config -q
+
+  luks2-integration:
+    name: Real LUKS2 Loop Integration
+    runs-on: ubuntu-latest
+    needs: unit-tests
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install LUKS2 host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cryptsetup util-linux e2fsprogs rsync
+          sudo modprobe dm_crypt || true
+
+      - name: Install Lockdown
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+
+      - name: End-to-end LUKS2 + LDBK2 cert backup lifecycle
+        run: |
+          set -euo pipefail
+          LOCKDOWN="$(which lockdown)"
+          WORKDIR="/tmp/lockdown-ci"
+          CFG="${WORKDIR}/lockdown.yaml"
+          MNT="${WORKDIR}/mnt"
+          mkdir -p "${WORKDIR}/certs" "${WORKDIR}/backups" "${WORKDIR}/headers" "${WORKDIR}/keys"
+
+          echo "=== 1. Doctor ==="
+          sudo "${LOCKDOWN}" doctor
+
+          echo "=== 2. Init generic loop volume ==="
+          sudo "${LOCKDOWN}" --config "${CFG}" init \
+            --engine generic \
+            --name ci-vol \
+            --mount "${MNT}" \
+            --image-path "${WORKDIR}/ci-vol.img" \
+            --size 64M \
+            --sparse \
+            --kms keyfile \
+            --keyfile-path "${WORKDIR}/keys/ci-vol.key" \
+            --no-systemd
+
+          echo "=== 3. Setup (volume-only) ==="
+          sudo "${LOCKDOWN}" --config "${CFG}" setup --volume-only
+
+          echo "=== 4. Write sentinel data inside encrypted mount ==="
+          echo "top-secret-db-row" | sudo tee "${MNT}/data/sentinel.txt" > /dev/null
+          sudo "${LOCKDOWN}" --config "${CFG}" status
+
+          echo "=== 5. Generate free backup cert & run LDBK2 backup ==="
+          sudo "${LOCKDOWN}" generate-cert \
+            --cert "${WORKDIR}/certs/pub.pem" \
+            --key "${WORKDIR}/certs/priv.pem" \
+            --key-size 2048 \
+            --no-passphrase
+          sudo "${LOCKDOWN}" --config "${CFG}" backup \
+            --output-dir "${WORKDIR}/backups" \
+            --public-cert "${WORKDIR}/certs/pub.pem"
+          ARCHIVE="$(ls "${WORKDIR}/backups"/ci-vol-*.ldbk | head -n 1)"
+
+          echo "=== 6. Close & verify unmounted + mapper gone ==="
+          sudo "${LOCKDOWN}" --config "${CFG}" close
+          ! mountpoint -q "${MNT}"
+          test ! -e /dev/mapper/lockdown-ci-vol
+
+          echo "=== 7. Rotate LUKS2 key ==="
+          sudo "${LOCKDOWN}" --config "${CFG}" rotate-key
+
+          echo "=== 8. Re-open & verify sentinel survived rotation ==="
+          sudo "${LOCKDOWN}" --config "${CFG}" open
+          test "$(sudo cat "${MNT}/data/sentinel.txt")" = "top-secret-db-row"
+
+          echo "=== 9. Wipe sentinel and restore from LDBK2 encrypted backup ==="
+          sudo rm -f "${MNT}/data/sentinel.txt"
+          sudo "${LOCKDOWN}" --config "${CFG}" restore \
+            --file "${ARCHIVE}" \
+            --private-key "${WORKDIR}/certs/priv.pem"
+          test "$(sudo cat "${MNT}/data/sentinel.txt")" = "top-secret-db-row"
+
+          echo "=== 10. Destroy & clean up ==="
+          sudo "${LOCKDOWN}" --config "${CFG}" destroy --confirm --purge-data
+          ! mountpoint -q "${MNT}"
+          test ! -e /dev/mapper/lockdown-ci-vol
+          test ! -e "${WORKDIR}/ci-vol.img"
+
+      - name: Safety cleanup on failure
+        if: always()
+        run: |
+          sudo umount /tmp/lockdown-ci/mnt 2>/dev/null || true
+          sudo cryptsetup luksClose lockdown-ci-vol 2>/dev/null || true
+          sudo losetup -j /tmp/lockdown-ci/ci-vol.img 2>/dev/null | cut -d: -f1 | xargs -r sudo losetup -d || true
+          sudo rm -rf /tmp/lockdown-ci

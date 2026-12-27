@@ -115,14 +115,15 @@ class Provisioner:
         *,
         config_path: Path,
         engine: DatabaseEngine | None = None,
+        volume_only: bool = False,
     ) -> SetupReport:
-        """Provision a complete encrypted database instance with rollback on migration failure."""
+        """Provision a complete encrypted database instance (or only the LUKS2 volume)."""
         require_root(dry_run=self.runner.dry_run, action=f"Setting up '{instance.name}'")
         adapter = engine or get_engine(instance.service, os_family=self.os_family)
         self._preflight_disk_space(instance)
 
-        # 1. Optionally install database packages.
-        if instance.service.install_packages:
+        # 1. Optionally install database packages (skipped in volume-only / Docker mode).
+        if not volume_only and instance.service.install_packages:
             adapter.install(self.runner)
 
         # 2. Obtain or generate encryption key.
@@ -150,8 +151,42 @@ class Provisioner:
             self.luks.format_filesystem(mapper_path, volume.filesystem, mapper_name)
         self.luks.mount(mapper_path, mount_point, options=volume.mount_options)
 
-        # 4. Create engine-specific data directory with proper ownership & mode.
+        # 4. Create engine-specific data directory (skip host chown/user lookup in volume-only mode).
         data_dir = adapter.data_dir_on_mount(mount_point)
+        if volume_only:
+            if not self.runner.dry_run:
+                data_dir.mkdir(parents=True, exist_ok=True)
+                os.chmod(data_dir, adapter.data_dir_mode)
+                if adapter.engine_name == "supabase":
+                    (data_dir / "db" / "data").mkdir(parents=True, exist_ok=True)
+                    (data_dir / "storage").mkdir(parents=True, exist_ok=True)
+
+            systemd_unit_name: str | None = None
+            if instance.enable_systemd:
+                units = install_systemd_units(
+                    instance,
+                    config_path=config_path,
+                    service_unit=None,
+                    runner=self.runner,
+                    unit_dir=self.unit_dir,
+                    enable=True,
+                )
+                systemd_unit_name = units.mount_unit_name
+
+            return SetupReport(
+                instance_name=instance.name,
+                engine=adapter.engine_name,
+                mapper_name=mapper_name,
+                mount_point=volume.mount_point,
+                data_dir=str(data_dir),
+                header_backup_path=str(header_backup_path) if header_backup_path else None,
+                migrated_from=None,
+                original_backup_path=None,
+                systemd_unit=systemd_unit_name,
+                healthy=True,
+                health_detail="volume-only (skipped host service setup)",
+            )
+
         self._ensure_data_dir_ownership(data_dir, adapter)
 
         # 5. Stop service if running, migrate existing data (if present), reconfigure, and verify.

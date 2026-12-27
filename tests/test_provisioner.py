@@ -133,6 +133,55 @@ class TestProvisionerAndSystemd(unittest.TestCase):
             self.assertTrue(cfg_file.is_file())
             self.assertTrue((root / "systemd" / "lockdown-mount-pg-test.service").is_file())
 
+    def test_setup_volume_only_skips_host_db_service_and_prepares_supabase_dirs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mount_pt = root / "mnt"
+            keyfile = root / "supa.key"
+            yaml_path = root / "lockdown.yaml"
+            yaml_path.write_text("version: 2\n", encoding="utf-8")
+
+            inst = InstanceConfig(
+                name="supa-docker",
+                volume=VolumeConfig(
+                    mode="loop",
+                    image_path=str(root / "supa.img"),
+                    size="64M",
+                    sparse=True,
+                    mount_point=str(mount_pt),
+                    header_backup_dir=str(root / "headers"),
+                ),
+                kms=KmsConfig(provider="keyfile", keyfile_path=str(keyfile)),
+                service=ServiceConfig(engine="supabase"),
+                enable_systemd=False,
+            )
+
+            def handler(argv: list[str], _inp: bytes | None) -> CommandResult:
+                if argv[:3] == ["losetup", "-f", "--show"]:
+                    return CommandResult(command=tuple(argv), returncode=0, stdout="/dev/loop2\n")
+                if argv[:2] == ["cryptsetup", "isLuks"]:
+                    return CommandResult(command=tuple(argv), returncode=1)
+                if argv[:2] == ["cryptsetup", "status"]:
+                    return CommandResult(command=tuple(argv), returncode=1)
+                return CommandResult(command=tuple(argv), returncode=0)
+
+            runner = FakeCommandRunner(handler=handler)
+            prov = Provisioner(runner, os_family="debian", unit_dir=root / "systemd")
+            with patch("lockdown.infra.provisioner.require_root"):
+                report = prov.setup(
+                    inst,
+                    KeyfileKeyProvider(keyfile),
+                    config_path=yaml_path,
+                    volume_only=True,
+                )
+
+            self.assertTrue(report.healthy)
+            self.assertIn("volume-only", report.health_detail)
+            self.assertTrue((mount_pt / "supabase" / "db" / "data").is_dir())
+            self.assertTrue((mount_pt / "supabase" / "storage").is_dir())
+            self.assertIsNone(report.systemd_unit)
+            self.assertFalse(any(c[0] in ("systemctl", "docker", "rsync") for c in runner.commands))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,16 +1,16 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools==78.1.1", "wheel==0.46.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "lockdown"
 version = "2.0.0"
-description = "LUKS2-based data-at-rest encryption and database infrastructure manager for PostgreSQL, MongoDB, MySQL/MariaDB, and custom services."
+description = "LUKS2-based data-at-rest encryption and database infrastructure manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, and custom services."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 authors = [
-    { name = "Akilesh Jayaraman" },
+    { name = "Akilesh Jayaraman (0xtan3)" },
 ]
 keywords = ["luks", "luks2", "encryption", "postgresql", "mongodb", "mysql", "database", "security", "infrastructure"]
 classifiers = [
@@ -28,23 +28,23 @@ classifiers = [
     "Topic :: System :: Systems Administration",
 ]
 dependencies = [
-    "click>=8.1",
-    "rich>=13.0",
-    "PyYAML>=6.0",
-    "pydantic>=2.6",
-    "cryptography>=42.0",
-    "Jinja2>=3.1",
+    "click==8.1.8",
+    "rich==13.9.4",
+    "PyYAML==6.0.3",
+    "pydantic==2.14.4",
+    "cryptography==46.0.5",
+    "Jinja2==3.1.6",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0",
-    "ruff>=0.6",
+    "pytest~=8.0",
+    "ruff~=0.6",
 ]
-vault = ["hvac>=2.1"]
-aws = ["boto3>=1.34"]
-gcp = ["google-cloud-kms>=2.21"]
-azure = ["azure-keyvault-keys>=4.9", "azure-identity>=1.16"]
+vault = ["hvac~=2.1"]
+aws = ["boto3~=1.34"]
+gcp = ["google-cloud-kms~=2.21"]
+azure = ["azure-keyvault-keys~=4.9", "azure-identity~=1.16"]
 
 [project.scripts]
 lockdown = "lockdown.cli:main"
