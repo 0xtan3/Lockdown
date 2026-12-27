@@ -235,10 +235,22 @@ class LuksManager:
             loop_dev = self.find_loop_device(Path(volume.image_path))
         self.close_volume(mapper_name, loop_device=loop_dev)
 
+    def _attach_if_needed(self, volume: VolumeConfig) -> tuple[str, str | None, bool]:
+        """Return (target_device, loop_device_or_none, attached_by_caller)."""
+        if volume.mode == "block":
+            assert volume.device is not None
+            return volume.device, None, False
+        assert volume.image_path is not None
+        img = Path(volume.image_path)
+        existing = self.find_loop_device(img)
+        if existing:
+            return existing, existing, False
+        loop_dev = self.attach_loop(img)
+        return loop_dev, loop_dev, True
+
     def backup_header(self, volume: VolumeConfig, mapper_name: str, output_path: Path | None = None) -> Path:
         """Save a 0600 LUKS2 header backup without exposing key material."""
-        target, loop_dev = self.resolve_backing_device(volume, attach=(volume.mode == "loop"))
-        created_loop = loop_dev is not None and volume.mode == "loop" and not is_mounted(Path(volume.mount_point)) and not self.is_mapper_open(mapper_name)
+        target, loop_dev, attached_here = self._attach_if_needed(volume)
         if output_path is None:
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
             output_path = Path(volume.header_backup_dir) / f"{mapper_name}-{stamp}.header.bak"
@@ -257,7 +269,7 @@ class LuksManager:
             if not self.runner.dry_run and output_path.exists():
                 os.chmod(output_path, 0o600)
         finally:
-            if created_loop and loop_dev:
+            if attached_here and loop_dev:
                 self.detach_loop(loop_dev)
         return output_path
 
@@ -265,7 +277,7 @@ class LuksManager:
         """Restore a LUKS2 header from backup_path onto the backing device."""
         if not self.runner.dry_run and not backup_path.is_file():
             raise CryptoError(f"Header backup file not found: {backup_path}")
-        target, loop_dev = self.resolve_backing_device(volume, attach=(volume.mode == "loop"))
+        target, loop_dev, attached_here = self._attach_if_needed(volume)
         try:
             self.runner.run(
                 [
@@ -278,7 +290,7 @@ class LuksManager:
                 ]
             )
         finally:
-            if loop_dev and not is_mounted(Path(volume.mount_point)):
+            if attached_here and loop_dev:
                 self.detach_loop(loop_dev)
 
     def test_key(self, device: str, key_bytes: bytes) -> bool:
@@ -304,13 +316,11 @@ class LuksManager:
         if old_key == new_key:
             raise CryptoError("New key must differ from the existing key.")
 
-        was_open = self.is_mapper_open(mapper_name)
-        target, loop_dev = self.resolve_backing_device(volume, attach=(volume.mode == "loop"))
-
-        if not self.runner.dry_run and not self.test_key(target, old_key):
-            raise CryptoError("Existing key failed verification; aborting rotation safely.")
-
+        target, loop_dev, attached_here = self._attach_if_needed(volume)
         try:
+            if not self.runner.dry_run and not self.test_key(target, old_key):
+                raise CryptoError("Existing key failed verification; aborting rotation safely.")
+
             with tempfile.TemporaryDirectory(prefix="lockdown-rot-") as tmpdir:
                 old_file = Path(tmpdir) / "old.key"
                 new_file = Path(tmpdir) / "new.key"
@@ -347,7 +357,7 @@ class LuksManager:
                     _secure_unlink(old_file)
                     _secure_unlink(new_file)
         finally:
-            if loop_dev and not was_open and not is_mounted(Path(volume.mount_point)):
+            if attached_here and loop_dev:
                 self.detach_loop(loop_dev)
 
     def resize(

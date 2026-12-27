@@ -100,7 +100,40 @@ class TestLuksManager(unittest.TestCase):
             luks.rotate_key(vol, "lockdown-pg", b"old-secret-123", b"new-secret-456")
 
             seq = [c.argv[1] for c in runner.calls if c.argv[0] == "cryptsetup"]
-            self.assertEqual(seq, ["status", "open", "luksAddKey", "open", "luksRemoveKey"])
+            self.assertEqual(seq, ["open", "luksAddKey", "open", "luksRemoveKey"])
+
+    def test_backup_header_only_detaches_loop_it_attached(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vol = self._loop_volume(Path(tmp))
+            out = Path(tmp) / "hdr.bak"
+
+            # Case 1: loop already attached (e.g. during Provisioner.setup before luksOpen)
+            reused_runner = FakeCommandRunner(
+                handler=lambda argv, _inp: CommandResult(
+                    command=tuple(argv),
+                    returncode=0,
+                    stdout=f"/dev/loop0: []: ({vol.image_path})\n",
+                )
+                if argv[:2] == ["losetup", "-j"]
+                else CommandResult(command=tuple(argv), returncode=0)
+            )
+            LuksManager(reused_runner).backup_header(vol, "lockdown-pg", out)
+            self.assertFalse(any(c.argv[:2] == ["losetup", "-d"] for c in reused_runner.calls))
+
+            # Case 2: loop not attached beforehand -> attach and detach cleanly
+            own_runner = FakeCommandRunner(
+                handler=lambda argv, _inp: CommandResult(
+                    command=tuple(argv), returncode=1
+                )
+                if argv[:2] == ["losetup", "-j"]
+                else CommandResult(
+                    command=tuple(argv), returncode=0, stdout="/dev/loop4\n"
+                )
+                if argv[:3] == ["losetup", "-f", "--show"]
+                else CommandResult(command=tuple(argv), returncode=0)
+            )
+            LuksManager(own_runner).backup_header(vol, "lockdown-pg", out)
+            self.assertTrue(any(c.argv == ["losetup", "-d", "/dev/loop4"] for c in own_runner.calls))
 
     def test_rotate_key_aborts_if_new_key_verification_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
