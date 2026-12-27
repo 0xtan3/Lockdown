@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lockdown"
 version = "2.0.0"
-description = "LUKS2-based data-at-rest encryption and database infrastructure manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, and custom services."
+description = "LUKS2-based data-at-rest encryption and database infrastructure manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, Redis, Qdrant, and custom services."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"

@@ -3,7 +3,7 @@
 
 # LOCKDOWN
 
-**LUKS2 data-at-rest encryption & database infra manager for PostgreSQL, MongoDB, MySQL/MariaDB, and self-hosted Supabase.**
+**LUKS2 data-at-rest encryption & database infra manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, Redis, and Qdrant.**
 
 [![CI](https://github.com/0xtan3/Lockdown/actions/workflows/ci.yml/badge.svg)](https://github.com/0xtan3/Lockdown/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/downloads/)
@@ -46,7 +46,7 @@ flowchart LR
     Backup --> Crypto["AES-256-GCM\nscrypt / RSA-OAEP"]
 ```
 
-*\*External KMS backends (`vault`, `aws-kms`, `gcp-kms`, `azure-kv`, `tpm2`) are defined as pluggable stubs ready for integration.*
+*\*Built-in KMS providers: `prompt`, `keyfile`, `vault` (HashiCorp Vault / OpenBao with KV v2, AppRole & mTLS), `aws-kms`, and `tpm2` (Clevis). `gcp-kms` and `azure-kv` remain plugin stubs.*
 
 ## Installation
 
@@ -153,7 +153,9 @@ sudo .venv/bin/lockdown destroy --confirm    # confirmation-gated teardown
 | `mongodb` | Safe YAML rewrite of `storage.dbPath` in `mongod.conf`, `mongosh` ping, `mongodump`/`mongorestore` |
 | `mysql` | `99-lockdown.cnf` `datadir` drop-in, `mysqladmin ping`, `mysqldump`/`mysql` |
 | `supabase` | Self-hosted `db/data` + `storage/` via `docker-compose.override.yml`, combined `db.sql` + `storage/` `.ldbk` backups |
-| `generic` | Any stateful directory/service (Redis, SQLite, uploads) with stop/`tar`/start consistency |
+| `redis` | `redis.conf` `dir` rewrite, `redis-cli ping`, `SAVE` + tar snapshots with traversal guard |
+| `qdrant` | Vector DB storage under LUKS2, `/healthz` checks, Compose export (`qdrant/qdrant`), tar snapshots with traversal guard |
+| `generic` | Any stateful directory/service with stop/`tar`/start consistency |
 
 ## Security Model
 
@@ -165,12 +167,13 @@ sudo .venv/bin/lockdown destroy --confirm    # confirmation-gated teardown
 ## Roadmap
 
 - [x] Python v2.0 rewrite with Pydantic v2, `dry-run`, rollback-safe migration & `systemd` drop-ins
-- [x] PostgreSQL, MongoDB, MySQL/MariaDB, self-hosted Supabase & generic adapters
+- [x] PostgreSQL, MongoDB, MySQL/MariaDB, self-hosted Supabase, Redis, Qdrant & generic adapters
 - [x] Asymmetric encrypt-only `LDBK2` backups & `lockdown generate-cert`
 - [x] `setup --volume-only` for Docker Compose workflows & real LUKS2 CI integration tests
-- [ ] HashiCorp Vault / OpenBao (`vault`) KMS adapter (with optional mTLS)
-- [ ] AWS KMS (`aws-kms`) & TPM2 (`tpm2`) unlock backends
-- [ ] PyPI release & terminal demo GIF
+- [x] HashiCorp Vault / OpenBao (`vault`, mTLS + AppRole), AWS KMS (`aws-kms`) & TPM2 (`tpm2`) providers
+- [x] Automated tag-based GitHub Release & PyPI Trusted Publishing workflow (`release.yml`)
+- [ ] GCP KMS (`gcp-kms`) & Azure Key Vault (`azure-kv`) providers
+- [ ] Terminal demo GIF & Show HN / community launch
 
 ## Contributing & License
 

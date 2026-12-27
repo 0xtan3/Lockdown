@@ -33,7 +33,7 @@ class TestKms(unittest.TestCase):
                 provider.get_key("pg", create=True)
 
     def test_external_stubs_fail_with_actionable_message(self) -> None:
-        for name in ("vault", "aws-kms", "gcp-kms", "azure-kv", "tpm2"):
+        for name in ("gcp-kms", "azure-kv"):
             self.assertIn(name, list_providers())
             provider = build_key_provider(KmsConfig(provider=name))  # type: ignore[arg-type]
             with self.assertRaises(KeyProviderError) as ctx:

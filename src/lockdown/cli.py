@@ -262,7 +262,7 @@ def cmd_setup(app: AppContext, volume_only: bool) -> None:
     provisioner = Provisioner(runner)
 
     for inst in selected:
-        provider = build_key_provider(inst.kms)
+        provider = build_key_provider(inst.kms, runner=runner)
         report = provisioner.setup(
             inst,
             provider,
@@ -301,7 +301,7 @@ def cmd_open(app: AppContext, start_service: bool) -> None:
     luks = LuksManager(runner)
 
     for inst in selected:
-        provider = build_key_provider(inst.kms)
+        provider = build_key_provider(inst.kms, runner=runner)
         key_bytes = provider.get_key(inst.name, create=False)
         mount_path = luks.unlock_and_mount(inst.volume, inst.mapper_name, key_bytes)
         if start_service:
@@ -386,10 +386,10 @@ def cmd_rotate_key(app: AppContext) -> None:
     inst = cfg.get_instance(app.instance_name)
     runner = app.make_runner()
     luks = LuksManager(runner)
-    provider = build_key_provider(inst.kms)
+    provider = build_key_provider(inst.kms, runner=runner)
 
     old_key = provider.get_key(inst.name, create=False)
-    if inst.kms.provider == "keyfile":
+    if inst.kms.provider in ("keyfile", "vault", "aws-kms", "tpm2"):
         new_key = generate_passphrase(48).encode("utf-8")
     else:
         first = getpass.getpass(f"Enter NEW passphrase for '{inst.name}': ")
@@ -415,7 +415,7 @@ def cmd_resize(app: AppContext, new_size: str) -> None:
     inst = cfg.get_instance(app.instance_name)
     runner = app.make_runner()
     luks = LuksManager(runner)
-    key_bytes = build_key_provider(inst.kms).get_key(inst.name, create=False)
+    key_bytes = build_key_provider(inst.kms, runner=runner).get_key(inst.name, create=False)
     luks.resize(inst.volume, inst.mapper_name, new_size, key_bytes=key_bytes)
     app.console.print(f"[green]Resized[/green] [bold]{inst.name}[/bold] to {new_size}.")
 

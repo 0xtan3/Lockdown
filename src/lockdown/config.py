@@ -226,7 +226,7 @@ class BackupConfig(_StrictModel):
 class ServiceConfig(_StrictModel):
     """Database or custom service configuration attached to an encrypted volume."""
 
-    engine: Literal["postgresql", "mongodb", "mysql", "supabase", "generic"]
+    engine: Literal["postgresql", "mongodb", "mysql", "supabase", "redis", "qdrant", "generic"]
     install_packages: bool = False
     version: str | None = None
     service_name: str | None = None

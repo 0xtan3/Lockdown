@@ -210,6 +210,24 @@ def run_doctor(
                         remediation="Install `mysql-client` or `mariadb-client`.",
                     )
                 )
+            elif inst.service.engine == "redis":
+                results.append(
+                    _check_binary(
+                        f"redis-cli ({inst.name})",
+                        "redis-cli",
+                        required=False,
+                        remediation="Install `redis-tools` for native health checks and snapshots.",
+                    )
+                )
+            elif inst.service.engine == "qdrant":
+                results.append(
+                    _check_binary(
+                        f"curl ({inst.name})",
+                        "curl",
+                        required=False,
+                        remediation="Install `curl` for Qdrant `/healthz` checks.",
+                    )
+                )
             elif inst.service.engine == "supabase":
                 results.append(
                     _check_binary(

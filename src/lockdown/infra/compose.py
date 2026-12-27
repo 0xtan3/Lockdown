@@ -16,6 +16,8 @@ _DEFAULT_IMAGES: dict[str, str] = {
     "mongodb": "mongo:7",
     "mysql": "mysql:8.0",
     "supabase": "supabase/postgres:15.8.1.060",
+    "redis": "redis:7-alpine",
+    "qdrant": "qdrant/qdrant:v1.12.1",
     "generic": "alpine:3.20",
 }
 _DEFAULT_SUPABASE_STORAGE_IMAGE = "supabase/storage-api:v1.11.13"
@@ -104,6 +106,10 @@ def _service_specs(instance: InstanceConfig) -> tuple[list[dict[str, Any]], list
         image = f"mongo:{ver}"
     elif instance.service.engine == "mysql" and ver:
         image = f"mysql:{ver}"
+    elif instance.service.engine == "redis" and ver:
+        image = f"redis:{ver}-alpine"
+    elif instance.service.engine == "qdrant" and ver:
+        image = f"qdrant/qdrant:{ver}"
     else:
         image = _DEFAULT_IMAGES[instance.service.engine]
 
@@ -143,6 +149,12 @@ def _service_specs(instance: InstanceConfig) -> tuple[list[dict[str, Any]], list
             f"{env_prefix}_DB=app",
         ]
         healthcheck = {"test": '["CMD", "mysqladmin", "ping", "-h", "localhost"]'}
+    elif instance.service.engine == "redis":
+        env_vars = {}
+        healthcheck = {"test": '["CMD", "redis-cli", "ping"]'}
+    elif instance.service.engine == "qdrant":
+        env_vars = {}
+        healthcheck = {"test": '["CMD-SHELL", "wget -qO- http://127.0.0.1:6333/healthz || exit 1"]'}
 
     host_data_dir = str(engine.data_dir_on_mount(Path(instance.volume.mount_point)))
     spec: dict[str, Any] = {
