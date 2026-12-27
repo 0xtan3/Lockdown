@@ -15,6 +15,10 @@
 
 Upstream **PostgreSQL** has no built-in transparent data encryption (TDE), and **MongoDB Community Edition** does not include WiredTiger encryption at rest. **Lockdown** puts battle-tested **LUKS2** block encryption underneath your database data directories—handling provisioning, safe migration, `systemd` boot ordering, Docker Compose exports, key rotation, and encrypt-only backups from a single `lockdown.yaml`.
 
+<div align="center">
+<img src="assets/demo.gif" alt="Lockdown CLI Demo" width="820">
+</div>
+
 ## Why Lockdown?
 
 | Capability | Manual `cryptsetup` scripts | Enterprise DB TDE | **Lockdown v2.0** |

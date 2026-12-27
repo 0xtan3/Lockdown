@@ -120,7 +120,11 @@ class Deployer:
         if not volume_only and instance.service.install_packages:
             adapter.install(self.runner)
 
-        key_bytes = key_provider.get_key(instance.name, create=True)
+        key_bytes = (
+            b"dry-run-key"
+            if self.runner.dry_run
+            else key_provider.get_key(instance.name, create=True)
+        )
         volume = instance.volume
         mapper_name = instance.mapper_name
         mount_point = Path(volume.mount_point)
