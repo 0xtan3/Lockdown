@@ -4,6 +4,7 @@
 **Data-at-rest encryption & database infra manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, Redis, and Qdrant.**
 
 [![CI](https://github.com/0xtan3/Lockdown/actions/workflows/ci.yml/badge.svg)](https://github.com/0xtan3/Lockdown/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/lockdownctl)](https://pypi.org/project/lockdownctl/)
 [![Release](https://img.shields.io/github/v/release/0xtan3/Lockdown?display_name=tag)](https://github.com/0xtan3/Lockdown/releases)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -59,7 +60,7 @@ sudo apt update && sudo apt install -y cryptsetup util-linux e2fsprogs rsync pyt
 ### Install Lockdown
 
 ```bash
-# Recommended once published on PyPI (installs both `lockdown` and `lockdownctl` commands)
+# Recommended (installs both `lockdown` and `lockdownctl` commands)
 pipx install lockdownctl
 
 # Or install from source
