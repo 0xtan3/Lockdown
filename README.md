@@ -1,5 +1,5 @@
 <div align="center">
-<img src="https://raw.githubusercontent.com/0xtan3/Lockdown/main/assets/logo.png" alt="Lockdown" width="420">
+<img src="https://raw.githubusercontent.com/0xtan3/Lockdown/main/assets/logo.png" alt="Lockdown" width="260">
 
 **Data-at-rest encryption & database infra manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, Redis, and Qdrant.**
 
