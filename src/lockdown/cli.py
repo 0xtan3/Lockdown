@@ -25,6 +25,8 @@ from lockdown.config import (
 )
 from lockdown.crypto.archive import (
     LDBK2_MAGIC,
+    LDBK3_MAGIC,
+    LDBK3_MODE_CERT,
     generate_backup_certificate,
     is_private_key_encrypted,
 )
@@ -49,6 +51,7 @@ class AppContext:
     instance_name: str | None
     dry_run: bool
     verbose: bool
+    allow_insecure_config: bool
     console: Console
     err_console: Console
 
@@ -60,7 +63,7 @@ class AppContext:
         return SubprocessRunner(dry_run=self.dry_run, on_command=_log)
 
     def load_cfg(self) -> LockdownConfig:
-        return load_config(self.config_path)
+        return load_config(self.config_path, allow_insecure_config=self.allow_insecure_config)
 
 
 def _prompt_backup_passphrase(
@@ -110,6 +113,11 @@ def _prompt_backup_passphrase(
     is_flag=True,
     help="Echo executed commands (secrets are always redacted).",
 )
+@click.option(
+    "--allow-insecure-config",
+    is_flag=True,
+    help="Allow loading symlinked or group/world-writable config files as root (unsafe).",
+)
 @click.pass_context
 def cli(
     ctx: click.Context,
@@ -117,6 +125,7 @@ def cli(
     instance_name: str | None,
     dry_run: bool,
     verbose: bool,
+    allow_insecure_config: bool,
 ) -> None:
     """Lockdown v2.0 — LUKS2 data-at-rest encryption for databases & services."""
     ctx.obj = AppContext(
@@ -124,6 +133,7 @@ def cli(
         instance_name=instance_name,
         dry_run=dry_run,
         verbose=verbose,
+        allow_insecure_config=allow_insecure_config,
         console=Console(),
         err_console=Console(stderr=True),
     )
@@ -222,7 +232,7 @@ def cmd_init(
 def cmd_doctor(app: AppContext) -> None:
     """Check host prerequisites, kernel support, and keyfile permissions."""
     cfg = app.load_cfg() if app.config_path.is_file() else None
-    results = run_doctor(cfg)
+    results = run_doctor(cfg, config_path=app.config_path)
 
     table = Table(title="Lockdown Host Diagnostics")
     table.add_column("Check", style="bold")
@@ -561,7 +571,7 @@ def cmd_backup(
     )
     msg = (
         f"Archive: [bold]{result.archive_path}[/bold]\n"
-        f"Encryption: {result.encryption_mode} ({'RSA-OAEP + AES-256-GCM' if result.encryption_mode == 'LDBK2' else 'scrypt + AES-256-GCM'})\n"
+        f"Encryption: {result.encryption_mode}\n"
         f"Format: {result.format_name} ({format_bytes(result.size_bytes)})\n"
         f"SHA-256: [dim]{result.sha256}[/dim]"
     )
@@ -602,10 +612,14 @@ def cmd_restore(
 
     with open(archive_path, "rb") as fh:
         magic = fh.read(5)
+        mode_byte = fh.read(1) if magic == LDBK3_MAGIC else b""
 
+    uses_cert = magic == LDBK2_MAGIC or (
+        magic == LDBK3_MAGIC and mode_byte == bytes([LDBK3_MODE_CERT])
+    )
     passphrase: bytes | None = None
     priv_pw: bytes | None = None
-    if magic == LDBK2_MAGIC:
+    if uses_cert:
         resolved_priv = private_key or (
             Path(inst.backup.private_key_path)
             if inst.backup and inst.backup.private_key_path

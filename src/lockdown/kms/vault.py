@@ -138,7 +138,7 @@ class VaultKeyProvider(KeyProvider):
                 resp = self._opener(req, timeout=self.timeout)
             else:
                 ctx = self._ssl_context()
-                resp = urllib.request.urlopen(req, timeout=self.timeout, context=ctx)  # noqa: S310
+                resp = urllib.request.urlopen(req, timeout=self.timeout, context=ctx)  # noqa: S310  # nosec B310
             with resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:

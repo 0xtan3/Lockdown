@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
@@ -10,7 +12,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from lockdown.errors import ConfigError
-from lockdown.system import parse_size_bytes
+from lockdown.system import is_root, parse_size_bytes
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 _MIN_VOLUME_BYTES = 32 * 1024 * 1024  # 32 MiB minimum for LUKS2 header + filesystem
@@ -345,8 +347,40 @@ class LockdownConfig(_StrictModel):
         return [self.get_instance(name)]
 
 
-def load_config(path: Path) -> LockdownConfig:
+def audit_config_file(path: Path) -> tuple[list[str], list[str]]:
+    """Return (errors, warnings) for config file symlink/ownership/mode risks."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    if path.is_symlink():
+        errors.append(f"Config file '{path}' is a symlink; refusing to follow it as root.")
+        return errors, warnings
+    if not path.is_file():
+        return errors, warnings
+    st = path.stat()
+    mode = stat.S_IMODE(st.st_mode)
+    if mode & 0o022:
+        errors.append(
+            f"Config file '{path}' is group/world-writable (mode {oct(mode)}). "
+            f"Run `chmod 600 {path}` (or `640`/`644`)."
+        )
+    if st.st_uid != 0:
+        warnings.append(
+            f"Config file '{path}' is owned by UID {st.st_uid} (not root). "
+            "Prefer `sudo chown root:root` for production hosts."
+        )
+    return errors, warnings
+
+
+def load_config(path: Path, *, allow_insecure_config: bool = False) -> LockdownConfig:
     """Load and strictly validate a Lockdown YAML configuration file."""
+    if not allow_insecure_config and is_root():
+        cfg_errors, _warnings = audit_config_file(path)
+        if cfg_errors:
+            raise ConfigError(
+                "Insecure configuration file:\n"
+                + "\n".join(f"  - {err}" for err in cfg_errors)
+                + "\nPass --allow-insecure-config only if you understand the privilege risk."
+            )
     if not path.is_file():
         raise ConfigError(f"Configuration file not found: {path}")
     try:

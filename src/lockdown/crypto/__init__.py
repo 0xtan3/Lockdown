@@ -2,12 +2,15 @@
 
 from lockdown.crypto.archive import (
     LDBK2_MAGIC,
+    LDBK3_MAGIC,
     LDBK_MAGIC,
     cert_fingerprint_sha256,
     decrypt_bytes,
     decrypt_bytes_with_private_key,
+    decrypt_file_stream,
     encrypt_bytes,
     encrypt_bytes_with_cert,
+    encrypt_file_stream,
     generate_backup_certificate,
     is_private_key_encrypted,
 )

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from lockdown.engines.base import DatabaseEngine, DumpResult
@@ -80,7 +79,7 @@ class MySQLEngine(DatabaseEngine):
 
     def dump(self, output_path: Path, data_dir: Path, runner: CommandRunner) -> DumpResult:
         port = str(self.default_port())
-        res = runner.run(
+        runner.run(
             [
                 "mysqldump",
                 "--all-databases",
@@ -89,15 +88,14 @@ class MySQLEngine(DatabaseEngine):
                 "--triggers",
                 "--port",
                 port,
-            ]
+            ],
+            stdout_path=output_path,
         )
-        if not runner.dry_run:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(res.stdout, encoding="utf-8")
-            os.chmod(output_path, 0o600)
         return DumpResult(path=output_path, format_name="mysqldump-sql", engine=self.engine_name)
 
     def restore(self, dump_path: Path, data_dir: Path, runner: CommandRunner) -> None:
         port = str(self.default_port())
-        payload = b"" if runner.dry_run else dump_path.read_bytes()
-        runner.run(["mysql", "--port", port], input_bytes=payload)
+        runner.run(
+            ["mysql", "--port", port],
+            stdin_path=None if runner.dry_run else dump_path,
+        )

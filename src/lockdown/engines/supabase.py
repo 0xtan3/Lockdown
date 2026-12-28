@@ -227,15 +227,13 @@ class SupabaseEngine(DatabaseEngine):
         else:
             cmd = ["pg_dumpall", "-U", user, "-p", port, "--clean", "--if-exists"]
 
-        res = runner.run(cmd)
-        if runner.dry_run:
-            return DumpResult(path=output_path, format_name="supabase-tar-gz", engine=self.engine_name)
-
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        storage_dir = data_dir / "storage"
         with tempfile.TemporaryDirectory(prefix="lockdown-supabase-dump-") as tmpdir:
             sql_path = Path(tmpdir) / "db.sql"
-            sql_path.write_text(res.stdout, encoding="utf-8")
+            runner.run(cmd, stdout_path=sql_path)
+            if runner.dry_run:
+                return DumpResult(path=output_path, format_name="supabase-tar-gz", engine=self.engine_name)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            storage_dir = data_dir / "storage"
             with tarfile.open(output_path, mode="w:gz") as tar:
                 tar.add(sql_path, arcname="db.sql")
                 if storage_dir.is_dir():
@@ -279,7 +277,7 @@ class SupabaseEngine(DatabaseEngine):
             sql_path = extract_root / "db.sql"
             if not sql_path.is_file():
                 raise EngineError("Supabase backup archive is missing 'db.sql'.")
-            runner.run(psql_cmd, input_bytes=sql_path.read_bytes())
+            runner.run(psql_cmd, stdin_path=sql_path)
 
             extracted_storage = extract_root / "storage"
             if extracted_storage.is_dir():

@@ -187,8 +187,8 @@ class TestCertBackup(unittest.TestCase):
 
             runner = FakeCommandRunner(handler=handler)
             bres = create_backup(inst, passphrase=None, runner=runner)
-            self.assertEqual(bres.encryption_mode, "LDBK2")
-            self.assertTrue(bres.archive_path.read_bytes().startswith(LDBK2_MAGIC))
+            self.assertEqual(bres.encryption_mode, "LDBK3-cert")
+            self.assertTrue(bres.archive_path.read_bytes().startswith(b"LDBK3\x02"))
 
             # Restoring without private key fails loudly with guidance.
             with self.assertRaises(BackupError):
@@ -202,7 +202,7 @@ class TestCertBackup(unittest.TestCase):
                 private_key_path=key,
                 private_key_password=b"restore-pw",
             )
-            self.assertEqual(rres.encryption_mode, "LDBK2")
+            self.assertEqual(rres.encryption_mode, "LDBK3-cert")
             self.assertEqual(rres.sha256, bres.sha256)
             self.assertEqual(restored, [b"SELECT 7;\n"])
 

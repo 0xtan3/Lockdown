@@ -12,7 +12,7 @@ from typing import Literal
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from lockdown.config import LockdownConfig
+from lockdown.config import LockdownConfig, audit_config_file
 from lockdown.system import is_root, which
 
 _ENGINE_TOOL_CHECKS: dict[str, list[tuple[str, bool, str]]] = {
@@ -73,7 +73,11 @@ def _check_dm_crypt() -> CheckResult:
     )
 
 
-def run_doctor(config: LockdownConfig | None = None) -> list[CheckResult]:
+def run_doctor(
+    config: LockdownConfig | None = None,
+    *,
+    config_path: Path | None = None,
+) -> list[CheckResult]:
     """Run non-destructive environment and config security checks."""
     results: list[CheckResult] = []
 
@@ -151,6 +155,29 @@ def run_doctor(config: LockdownConfig | None = None) -> list[CheckResult]:
         )
     )
     results.append(_check_dm_crypt())
+
+    if config_path is not None and (config_path.exists() or config_path.is_symlink()):
+        cfg_errors, cfg_warnings = audit_config_file(config_path)
+        for err in cfg_errors:
+            results.append(
+                CheckResult(
+                    name="config file",
+                    status="fail",
+                    detail=err,
+                    remediation=f"Run `sudo chown root:root {config_path} && sudo chmod 600 {config_path}`.",
+                )
+            )
+        for warn in cfg_warnings:
+            results.append(
+                CheckResult(
+                    name="config file",
+                    status="warn",
+                    detail=warn,
+                    remediation=f"Run `sudo chown root:root {config_path}`.",
+                )
+            )
+        if not cfg_errors and not cfg_warnings:
+            results.append(CheckResult(name="config file", status="ok", detail=str(config_path)))
 
     if config is not None:
         for inst in config.instances:

@@ -1,4 +1,4 @@
-"""Consistent logical dumps encrypted with AES-256-GCM (LDBK1) and optional SCP upload."""
+"""Consistent logical dumps encrypted with streaming LDBK3 AEAD (plus LDBK1/LDBK2 restore)."""
 
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ from pathlib import Path
 from lockdown.config import BackupConfig, InstanceConfig
 from lockdown.crypto.archive import (
     LDBK2_MAGIC,
+    LDBK3_MAGIC,
     LDBK_MAGIC,
     decrypt_bytes,
     decrypt_bytes_with_private_key,
-    encrypt_bytes,
-    encrypt_bytes_with_cert,
+    decrypt_file_stream,
+    encrypt_file_stream,
 )
 from lockdown.crypto.keyfile import secure_unlink, write_keyfile_atomic
 from lockdown.engines.base import DatabaseEngine
@@ -27,40 +28,32 @@ from lockdown.system import CommandRunner
 
 @dataclass(frozen=True)
 class BackupResult:
-    """Result metadata returned after creating an encrypted backup archive."""
-
     archive_path: Path
     sha256: str
     size_bytes: int
     format_name: str
-    encryption_mode: str = "LDBK1"
+    encryption_mode: str = "LDBK3-passphrase"
     uploaded_to: str | None = None
     pruned_files: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
 class RestoreResult:
-    """Result metadata returned after verifying and restoring an encrypted backup."""
-
     archive_path: Path
     engine: str
     sha256: str
     format_name: str
-    encryption_mode: str = "LDBK1"
+    encryption_mode: str = "LDBK3-passphrase"
 
 
 def _prune_old_backups(backup_dir: Path, instance_name: str, keep: int) -> tuple[Path, ...]:
     if not backup_dir.is_dir():
         return ()
-    candidates = sorted(
-        backup_dir.glob(f"{instance_name}-*.ldbk"),
-        key=lambda p: p.name,
-    )
+    candidates = sorted(backup_dir.glob(f"{instance_name}-*.ldbk"), key=lambda p: p.name)
     if len(candidates) <= keep:
         return ()
-    to_remove = candidates[: len(candidates) - keep]
     removed: list[Path] = []
-    for old_file in to_remove:
+    for old_file in candidates[: len(candidates) - keep]:
         old_file.unlink(missing_ok=True)
         removed.append(old_file)
     return tuple(removed)
@@ -77,6 +70,14 @@ def _upload_scp(archive_path: Path, cfg: BackupConfig, runner: CommandRunner) ->
     return dest
 
 
+def _file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    sha = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while block := fh.read(chunk_size):
+            sha.update(block)
+    return sha.hexdigest()
+
+
 def create_backup(
     instance: InstanceConfig,
     passphrase: bytes | None,
@@ -87,7 +88,7 @@ def create_backup(
     public_cert_path: Path | None = None,
     upload: bool = False,
 ) -> BackupResult:
-    """Dump consistently, encrypt as LDBK2 (public X.509 cert) or LDBK1 (passphrase), and optionally upload."""
+    """Dump consistently, stream-encrypt as LDBK3 (.ldbk), and optionally upload via SCP."""
     backup_cfg = instance.backup or BackupConfig()
     resolved_cert = public_cert_path or (
         Path(backup_cfg.public_cert_path) if backup_cfg.public_cert_path else None
@@ -102,7 +103,7 @@ def create_backup(
             "Remote upload requested, but backup remote_user/remote_host/remote_path "
             "are not configured."
         )
-    encryption_mode = "LDBK2" if resolved_cert is not None else "LDBK1"
+    encryption_mode = "LDBK3-cert" if resolved_cert is not None else "LDBK3-passphrase"
     adapter = engine or get_engine(instance.service)
     dest_dir = output_dir or Path(backup_cfg.directory)
     data_dir = adapter.data_dir_on_mount(Path(instance.volume.mount_point))
@@ -125,46 +126,39 @@ def create_backup(
             )
 
         try:
-            payload = raw_dump_path.read_bytes()
-        except OSError as exc:
-            raise BackupError(f"Failed to read dump output {raw_dump_path}: {exc}") from exc
+            digest = _file_sha256(raw_dump_path)
+            manifest = {
+                "manifest_version": 3,
+                "instance": instance.name,
+                "engine": adapter.engine_name,
+                "format": dump_res.format_name,
+                "created_at": stamp,
+                "sha256": digest,
+                "plaintext_bytes": raw_dump_path.stat().st_size,
+            }
+            cert_pem = None
+            if resolved_cert is not None:
+                if not resolved_cert.is_file():
+                    raise BackupError(f"Backup public certificate not found: {resolved_cert}")
+                cert_pem = resolved_cert.read_bytes()
+            encrypted_size, _stream_sha, encryption_mode = encrypt_file_stream(
+                raw_dump_path,
+                archive_path,
+                passphrase=None if cert_pem is not None else passphrase,
+                cert_pem=cert_pem,
+                manifest=manifest,
+            )
+        except (OSError, CryptoError) as exc:
+            raise BackupError(str(exc)) from exc
         finally:
             secure_unlink(raw_dump_path)
 
-    digest = hashlib.sha256(payload).hexdigest()
-    manifest = {
-        "manifest_version": 2 if resolved_cert is not None else 1,
-        "instance": instance.name,
-        "engine": adapter.engine_name,
-        "format": dump_res.format_name,
-        "created_at": stamp,
-        "sha256": digest,
-        "plaintext_bytes": len(payload),
-    }
-
-    try:
-        if resolved_cert is not None:
-            if not resolved_cert.is_file():
-                raise BackupError(f"Backup public certificate not found: {resolved_cert}")
-            encrypted = encrypt_bytes_with_cert(
-                payload,
-                resolved_cert.read_bytes(),
-                manifest=manifest,
-            )
-        else:
-            assert passphrase is not None
-            encrypted = encrypt_bytes(payload, passphrase, manifest=manifest)
-        write_keyfile_atomic(archive_path, encrypted, overwrite=True)
-    except (OSError, CryptoError) as exc:
-        raise BackupError(str(exc)) from exc
-
     uploaded_to = _upload_scp(archive_path, backup_cfg, runner) if upload else None
-
     pruned = _prune_old_backups(dest_dir, instance.name, backup_cfg.retention_count)
     return BackupResult(
         archive_path=archive_path,
         sha256=digest,
-        size_bytes=len(encrypted),
+        size_bytes=encrypted_size,
         format_name=dump_res.format_name,
         encryption_mode=encryption_mode,
         uploaded_to=uploaded_to,
@@ -183,68 +177,81 @@ def restore_backup(
     private_key_password: bytes | None = None,
     force: bool = False,
 ) -> RestoreResult:
-    """Decrypt (auto-detecting LDBK1 vs LDBK2), verify SHA-256, and restore an .ldbk archive."""
+    """Decrypt (auto-detecting LDBK3, LDBK2, or LDBK1), verify SHA-256, and restore."""
     adapter = engine or get_engine(instance.service)
     if not archive_path.is_file():
         raise BackupError(f"Backup archive not found: {archive_path}")
 
     backup_cfg = instance.backup or BackupConfig()
-    try:
-        blob = archive_path.read_bytes()
-    except OSError as exc:
-        raise BackupError(f"Failed to read backup archive {archive_path}: {exc}") from exc
+    resolved_priv = private_key_path or (
+        Path(backup_cfg.private_key_path) if backup_cfg.private_key_path else None
+    )
 
-    try:
-        if blob.startswith(LDBK2_MAGIC):
-            encryption_mode = "LDBK2"
-            resolved_priv = private_key_path or (
-                Path(backup_cfg.private_key_path) if backup_cfg.private_key_path else None
+    def _read_priv() -> bytes:
+        if resolved_priv is None:
+            raise BackupError(
+                "Archive is certificate-encrypted. Supply --private-key <path> or set backup.private_key_path."
             )
-            if resolved_priv is None:
-                raise BackupError(
-                    "Archive is encrypted with a certificate (LDBK2). "
-                    "Supply --private-key <path> or set backup.private_key_path."
-                )
-            if not resolved_priv.is_file():
-                raise BackupError(f"Backup private key not found: {resolved_priv}")
-            plaintext, manifest = decrypt_bytes_with_private_key(
-                blob,
-                resolved_priv.read_bytes(),
-                password=private_key_password,
-            )
-        elif blob.startswith(LDBK_MAGIC):
-            encryption_mode = "LDBK1"
-            if not passphrase:
-                raise BackupError(
-                    "Archive is passphrase-encrypted (LDBK1). Provide a backup passphrase."
-                )
-            plaintext, manifest = decrypt_bytes(blob, passphrase)
-        else:
-            raise BackupError("Unrecognized backup archive format (expected LDBK1 or LDBK2 header).")
-    except (OSError, CryptoError) as exc:
-        raise BackupError(str(exc)) from exc
+        if not resolved_priv.is_file():
+            raise BackupError(f"Backup private key not found: {resolved_priv}")
+        return resolved_priv.read_bytes()
 
-    expected_sha = manifest.get("sha256")
-    actual_sha = hashlib.sha256(plaintext).hexdigest()
-    if expected_sha != actual_sha:
-        raise BackupError(
-            f"Backup integrity check failed: expected SHA-256 {expected_sha}, got {actual_sha}."
-        )
-
-    backup_engine = manifest.get("engine")
-    if backup_engine and backup_engine != adapter.engine_name and not force:
-        raise BackupError(
-            f"Backup engine mismatch: archive is for '{backup_engine}', "
-            f"target instance uses '{adapter.engine_name}'. Use --force to override."
-        )
+    with open(archive_path, "rb") as fh:
+        magic = fh.read(5)
+        mode_byte = fh.read(1) if magic == LDBK3_MAGIC else b""
 
     data_dir = adapter.data_dir_on_mount(Path(instance.volume.mount_point))
     with tempfile.TemporaryDirectory(prefix="lockdown-restore-") as tmpdir:
         restore_file = Path(tmpdir) / f"{instance.name}.restore"
-        restore_file.write_bytes(plaintext)
-        os.chmod(restore_file, 0o600)
         try:
+            if magic == LDBK3_MAGIC:
+                priv_pem = _read_priv() if mode_byte == b"\x02" else None
+                manifest, actual_sha, encryption_mode = decrypt_file_stream(
+                    archive_path,
+                    restore_file,
+                    passphrase=None if priv_pem is not None else passphrase,
+                    private_key_pem=priv_pem,
+                    private_key_password=private_key_password,
+                )
+            elif magic == LDBK2_MAGIC:
+                encryption_mode = "LDBK2"
+                plaintext, manifest = decrypt_bytes_with_private_key(
+                    archive_path.read_bytes(),
+                    _read_priv(),
+                    password=private_key_password,
+                )
+                actual_sha = hashlib.sha256(plaintext).hexdigest()
+                write_keyfile_atomic(restore_file, plaintext, overwrite=True)
+            elif magic == LDBK_MAGIC:
+                encryption_mode = "LDBK1"
+                if not passphrase:
+                    raise BackupError(
+                        "Archive is passphrase-encrypted (LDBK1). Provide a backup passphrase."
+                    )
+                plaintext, manifest = decrypt_bytes(archive_path.read_bytes(), passphrase)
+                actual_sha = hashlib.sha256(plaintext).hexdigest()
+                write_keyfile_atomic(restore_file, plaintext, overwrite=True)
+            else:
+                raise BackupError(
+                    "Unrecognized backup archive format (expected LDBK1, LDBK2, or LDBK3 header)."
+                )
+
+            expected_sha = manifest.get("sha256")
+            if expected_sha != actual_sha:
+                raise BackupError(
+                    f"Backup integrity check failed: expected SHA-256 {expected_sha}, got {actual_sha}."
+                )
+
+            backup_engine = manifest.get("engine")
+            if backup_engine and backup_engine != adapter.engine_name and not force:
+                raise BackupError(
+                    f"Backup engine mismatch: archive is for '{backup_engine}', "
+                    f"target instance uses '{adapter.engine_name}'. Use --force to override."
+                )
+
             adapter.restore(restore_file, data_dir, runner)
+        except (OSError, CryptoError) as exc:
+            raise BackupError(str(exc)) from exc
         finally:
             secure_unlink(restore_file)
 

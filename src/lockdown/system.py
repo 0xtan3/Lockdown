@@ -36,6 +36,8 @@ class CommandRunner(Protocol):
         command: Sequence[str],
         *,
         input_bytes: bytes | None = None,
+        stdout_path: Path | None = None,
+        stdin_path: Path | None = None,
         check: bool = True,
         env: Mapping[str, str] | None = None,
         cwd: Path | None = None,
@@ -60,6 +62,8 @@ class SubprocessRunner:
         command: Sequence[str],
         *,
         input_bytes: bytes | None = None,
+        stdout_path: Path | None = None,
+        stdin_path: Path | None = None,
         check: bool = True,
         env: Mapping[str, str] | None = None,
         cwd: Path | None = None,
@@ -68,10 +72,16 @@ class SubprocessRunner:
         argv = [str(part) for part in command]
         if not argv:
             raise ValueError("Command cannot be empty.")
+        if input_bytes is not None and stdin_path is not None:
+            raise ValueError("Specify at most one of input_bytes or stdin_path.")
 
         display = " ".join(argv)
         if sensitive_input and input_bytes is not None:
             display = f"{display} <stdin: [REDACTED]>"
+        elif stdin_path is not None:
+            display = f"{display} < {stdin_path}"
+        if stdout_path is not None:
+            display = f"{display} > {stdout_path}"
 
         if self._on_command is not None:
             prefix = "[dry-run] " if self.dry_run else ""
@@ -85,11 +95,23 @@ class SubprocessRunner:
             full_env = os.environ.copy()
             full_env.update(env)
 
+        in_fh = None
+        out_fh = None
         try:
+            if stdin_path is not None:
+                in_fh = open(stdin_path, "rb")
+            if stdout_path is not None:
+                stdout_path.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(stdout_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                os.fchmod(fd, 0o600)
+                out_fh = os.fdopen(fd, "wb")
+
             proc = subprocess.run(
                 argv,
-                input=input_bytes,
-                capture_output=True,
+                input=input_bytes if in_fh is None else None,
+                stdin=in_fh if in_fh is not None else None,
+                stdout=out_fh if out_fh is not None else subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 shell=False,
                 check=False,
                 env=full_env,
@@ -99,6 +121,11 @@ class SubprocessRunner:
             raise PrerequisiteError(f"Required executable not found: {argv[0]}") from exc
         except PermissionError as exc:
             raise PrerequisiteError(f"Permission denied executing: {argv[0]}") from exc
+        finally:
+            if in_fh is not None:
+                in_fh.close()
+            if out_fh is not None:
+                out_fh.close()
 
         stdout = proc.stdout.decode("utf-8", errors="replace") if proc.stdout else ""
         stderr = proc.stderr.decode("utf-8", errors="replace") if proc.stderr else ""

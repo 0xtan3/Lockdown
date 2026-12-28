@@ -80,15 +80,29 @@ def write_keyfile_atomic(path: Path, data: bytes, *, overwrite: bool = False) ->
 
 
 def read_keyfile_checked(path: Path, *, enforce_permissions: bool = True) -> bytes:
+    if path.is_symlink():
+        raise CryptoError(f"Refusing to read symlinked keyfile: {path}")
     if not path.is_file():
         raise CryptoError(f"Keyfile not found: {path}")
-    mode = stat.S_IMODE(path.stat().st_mode)
-    if enforce_permissions and (mode & 0o077) != 0:
-        raise CryptoError(
-            f"Insecure permissions ({oct(mode)}) on keyfile {path}. "
-            "Run `chmod 600` to restrict access to owner only."
-        )
-    data = path.read_bytes()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise CryptoError(f"Failed to open keyfile {path}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        mode = stat.S_IMODE(st.st_mode)
+        if enforce_permissions and (mode & 0o077) != 0:
+            raise CryptoError(
+                f"Insecure permissions ({oct(mode)}) on keyfile {path}. "
+                "Run `chmod 600` to restrict access to owner only."
+            )
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            data = fh.read()
+    finally:
+        if fd >= 0:
+            os.close(fd)
     if not data:
         raise CryptoError(f"Keyfile is empty: {path}")
     return data

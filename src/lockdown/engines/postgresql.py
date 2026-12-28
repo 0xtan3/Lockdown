@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
@@ -124,20 +123,16 @@ class PostgreSQLEngine(DatabaseEngine):
     def dump(self, output_path: Path, data_dir: Path, runner: CommandRunner) -> DumpResult:
         user, _group = self.user_group()
         port = str(self.default_port())
-        res = runner.run(
-            ["runuser", "-u", user, "--", "pg_dumpall", "-p", port, "--clean", "--if-exists"]
+        runner.run(
+            ["runuser", "-u", user, "--", "pg_dumpall", "-p", port, "--clean", "--if-exists"],
+            stdout_path=output_path,
         )
-        if not runner.dry_run:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(res.stdout, encoding="utf-8")
-            os.chmod(output_path, 0o600)
         return DumpResult(path=output_path, format_name="pg_dumpall-sql", engine=self.engine_name)
 
     def restore(self, dump_path: Path, data_dir: Path, runner: CommandRunner) -> None:
         user, _group = self.user_group()
         port = str(self.default_port())
-        payload = b"" if runner.dry_run else dump_path.read_bytes()
         runner.run(
             ["runuser", "-u", user, "--", "psql", "-p", port, "-v", "ON_ERROR_STOP=1", "-d", "postgres"],
-            input_bytes=payload,
+            stdin_path=None if runner.dry_run else dump_path,
         )
