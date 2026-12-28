@@ -30,7 +30,7 @@ class VaultKeyProvider(KeyProvider):
         path_prefix: str = "lockdown",
         namespace: str | None = None,
         token: str | None = None,
-        token_env: str = "VAULT_TOKEN",
+        token_env: str = "VAULT_TOKEN",  # noqa: S107 (env var name, not a secret)
         token_file: str | None = None,
         role_id_env: str | None = None,
         secret_id_env: str | None = None,
@@ -132,7 +132,7 @@ class VaultKeyProvider(KeyProvider):
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
 
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310
         try:
             if self._opener is not None:
                 resp = self._opener(req, timeout=self.timeout)
