@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jinja2 import Environment, PackageLoader, StrictUndefined
+from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
 from lockdown.config import InstanceConfig, LockdownConfig
 from lockdown.engines.registry import get_engine
@@ -193,7 +193,7 @@ def export_compose(
     env = Environment(
         loader=PackageLoader("lockdown", "templates"),
         undefined=StrictUndefined,
-        autoescape=False,
+        autoescape=select_autoescape(["html", "xml"]),
         keep_trailing_newline=True,
     )
     compose_content = env.get_template("docker-compose.yml.j2").render(services=specs)

@@ -33,7 +33,7 @@ FORBIDDEN_MOUNT_POINTS = frozenset(
         "/run",
         "/sbin",
         "/sys",
-        "/tmp",
+        "/tmp",  # nosec B108 # noqa: S108 (denylist entry)
         "/usr",
         "/var",
     }

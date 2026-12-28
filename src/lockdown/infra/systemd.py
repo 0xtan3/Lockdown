@@ -7,7 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from jinja2 import Environment, PackageLoader, StrictUndefined
+from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
 from lockdown.config import InstanceConfig
 from lockdown.system import CommandRunner
@@ -17,7 +17,7 @@ def _jinja_env() -> Environment:
     return Environment(
         loader=PackageLoader("lockdown", "templates"),
         undefined=StrictUndefined,
-        autoescape=False,
+        autoescape=select_autoescape(["html", "xml"]),
         keep_trailing_newline=True,
     )
 
