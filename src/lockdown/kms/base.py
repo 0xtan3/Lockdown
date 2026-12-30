@@ -10,6 +10,7 @@ class KeyProvider(ABC):
 
     name: str
     interactive: bool = False
+    is_remote: bool = False
 
     @abstractmethod
     def get_key(self, instance_name: str, *, create: bool = False) -> bytes:

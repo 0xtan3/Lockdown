@@ -38,8 +38,12 @@ from lockdown.infra.backup import create_backup, restore_backup
 from lockdown.infra.compose import export_compose
 from lockdown.infra.deploy import Deployer
 from lockdown.infra.doctor import run_doctor
-from lockdown.infra.systemd import remove_systemd_units
-from lockdown.kms.registry import build_key_provider, list_providers
+from lockdown.infra.systemd import (
+    DEFAULT_REMOTE_OPEN_RETRIES,
+    DEFAULT_REMOTE_RETRY_DELAY,
+    remove_systemd_units,
+)
+from lockdown.kms.registry import build_key_provider, fetch_key_with_retry, list_providers
 from lockdown.system import SubprocessRunner, format_bytes, require_root
 
 
@@ -300,8 +304,25 @@ def cmd_setup(app: AppContext, volume_only: bool) -> None:
 
 @cli.command("open")
 @click.option("--start-service", is_flag=True, help="Start the attached DB/systemd service after mount.")
+@click.option(
+    "--retries",
+    type=click.IntRange(min=1),
+    default=None,
+    help=f"Unlock attempts for remote KMS backends (default: {DEFAULT_REMOTE_OPEN_RETRIES} remote, 1 local).",
+)
+@click.option(
+    "--retry-delay",
+    type=click.FloatRange(min=0.0),
+    default=None,
+    help=f"Initial exponential backoff delay in seconds (default: {DEFAULT_REMOTE_RETRY_DELAY}).",
+)
 @click.pass_obj
-def cmd_open(app: AppContext, start_service: bool) -> None:
+def cmd_open(
+    app: AppContext,
+    start_service: bool,
+    retries: int | None,
+    retry_delay: float | None,
+) -> None:
     """Unlock and mount LUKS2 volume(s)."""
     require_root(dry_run=app.dry_run, action="Opening LUKS2 volumes")
     cfg = app.load_cfg()
@@ -311,7 +332,32 @@ def cmd_open(app: AppContext, start_service: bool) -> None:
 
     for inst in selected:
         provider = build_key_provider(inst.kms, runner=runner)
-        key_bytes = provider.get_key(inst.name, create=False)
+        resolved_retries = (
+            retries
+            if retries is not None
+            else int(
+                inst.kms.options.get(
+                    "open_retries",
+                    DEFAULT_REMOTE_OPEN_RETRIES if provider.is_remote else 1,
+                )
+            )
+        )
+        resolved_delay = (
+            retry_delay
+            if retry_delay is not None
+            else float(inst.kms.options.get("open_retry_delay", DEFAULT_REMOTE_RETRY_DELAY))
+        )
+        key_bytes = fetch_key_with_retry(
+            provider,
+            inst.name,
+            create=False,
+            retries=resolved_retries,
+            retry_delay=resolved_delay,
+            on_retry=lambda attempt, total, delay, exc, name=inst.name: app.err_console.print(
+                f"[yellow]Retry {attempt}/{total}[/yellow] unlocking [bold]{name}[/bold] "
+                f"in {delay:.1f}s ({exc})"
+            ),
+        )
         mount_path = luks.unlock_and_mount(inst.volume, inst.mapper_name, key_bytes)
         if start_service:
             get_engine(inst.service).start(runner)

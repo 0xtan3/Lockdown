@@ -10,7 +10,11 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
 from lockdown.config import InstanceConfig
+from lockdown.kms.registry import REMOTE_KMS_PROVIDERS
 from lockdown.system import CommandRunner
+
+DEFAULT_REMOTE_OPEN_RETRIES = 5
+DEFAULT_REMOTE_RETRY_DELAY = 5.0
 
 
 def _jinja_env() -> Environment:
@@ -48,6 +52,19 @@ def render_systemd_units(
     """Render mount ordering unit and optional DB drop-in override."""
     env = _jinja_env()
     resolved_bin = lockdown_bin or shutil.which("lockdown") or f"{sys.executable} -m lockdown"
+    requires_network = instance.kms.provider in REMOTE_KMS_PROVIDERS
+    open_retries = int(instance.kms.options.get("open_retries", DEFAULT_REMOTE_OPEN_RETRIES))
+    open_retry_delay = float(
+        instance.kms.options.get("open_retry_delay", DEFAULT_REMOTE_RETRY_DELAY)
+    )
+    if requires_network:
+        # Cover worst-case Vault/AWS timeout per attempt plus capped exponential backoff.
+        backoff_total = sum(min(30.0, open_retry_delay * (2**i)) for i in range(max(0, open_retries - 1)))
+        per_attempt_timeout = int(instance.kms.options.get("timeout", 15))
+        timeout_start_sec = max(180, int(backoff_total + open_retries * (per_attempt_timeout + 5) + 30))
+    else:
+        timeout_start_sec = 120
+
     m_name = mount_unit_name(instance.name)
     m_path = unit_dir / m_name
     m_content = env.get_template("lockdown-mount.service.j2").render(
@@ -55,6 +72,10 @@ def render_systemd_units(
         service_unit=service_unit,
         lockdown_bin=resolved_bin,
         config_path=str(config_path.resolve()),
+        requires_network=requires_network,
+        open_retries=open_retries,
+        open_retry_delay=int(open_retry_delay) if open_retry_delay.is_integer() else open_retry_delay,
+        timeout_start_sec=timeout_start_sec,
     )
 
     o_path = None

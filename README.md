@@ -164,6 +164,12 @@ sudo .venv/bin/lockdown destroy --confirm    # confirmation-gated teardown
 | `qdrant` | Vector DB storage under LUKS2, `/healthz` checks, Compose export (`qdrant/qdrant`), tar snapshots with traversal guard |
 | `generic` | Any stateful directory/service with stop/`tar`/start consistency |
 
+## HA, Replication & Boot Unlock
+
+- **Remote KMS boot ordering & retries (`v2.1.1+`)**: For `vault` and `aws-kms`, generated `systemd` units wait for `network-online.target` and run `lockdown open --retries 5 --retry-delay 5` with exponential backoff (configurable via `kms.options.open_retries` and `kms.options.open_retry_delay`).
+- **Fail-closed behavior**: If the key service stays unreachable after all retries, the volume remains locked, the database refuses to start onto an unmounted folder, and the rest of the OS boots normally. Keep an offline recovery passphrase in a second LUKS2 key slot (`cryptsetup luksAddKey`) for break-glass access.
+- **Replicas, WAL & in-transit TLS**: Run Lockdown on each replica's own volume, encrypt backups as streaming `LDBK3` archives (use `LDBK3-cert` so DB hosts can only encrypt, not decrypt old backups), place any local WAL archive directory on an encrypted mount (or encrypt shipped WAL segments), and enable TLS on the database replication stream itself (`ssl=on` / `hostssl` in PostgreSQL, `net.tls` in MongoDB, `require_secure_transport` in MySQL).
+
 ## Security Model
 
 - All external commands execute with `shell=False`; passphrases travel strictly over `stdin` or zero-wiped `0600` temporary files.
@@ -175,12 +181,13 @@ sudo .venv/bin/lockdown destroy --confirm    # confirmation-gated teardown
 
 - [x] Python v2.0 rewrite with Pydantic v2, `dry-run`, rollback-safe migration & `systemd` drop-ins
 - [x] PostgreSQL, MongoDB, MySQL/MariaDB, self-hosted Supabase, Redis, Qdrant & generic adapters
-- [x] Asymmetric encrypt-only `LDBK2` backups & `lockdown generate-cert`
+- [x] Asymmetric encrypt-only `LDBK2` / streaming chunked `LDBK3` backups & `lockdown generate-cert`
 - [x] `setup --volume-only` for Docker Compose workflows & real LUKS2 CI integration tests
 - [x] HashiCorp Vault / OpenBao (`vault`, mTLS + AppRole), AWS KMS (`aws-kms`) & TPM2 (`tpm2`) providers
+- [x] Remote KMS `network-online.target` ordering & exponential backoff unlock retries (`v2.1.1`)
 - [x] Automated tag-based GitHub Release & PyPI Trusted Publishing workflow (`release.yml`)
+- [x] Terminal demo GIF & security hardening (`bandit` + `ruff` S + symlink/config guards)
 - [ ] GCP KMS (`gcp-kms`) & Azure Key Vault (`azure-kv`) providers
-- [ ] Terminal demo GIF & Show HN / community launch
 
 ## Contributing & License
 

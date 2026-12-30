@@ -21,6 +21,7 @@ class VaultKeyProvider(KeyProvider):
     """Stores and fetches LUKS2 keys in Vault / OpenBao KV v2 using Python stdlib HTTPS."""
 
     name = "vault"
+    is_remote = True
 
     def __init__(
         self,

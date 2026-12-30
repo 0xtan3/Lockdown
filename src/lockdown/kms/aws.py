@@ -25,6 +25,7 @@ class AwsKmsKeyProvider(KeyProvider):
     """Envelope-encrypts LUKS2 keys with an AWS KMS CMK (IAM role / instance profile auth)."""
 
     name = "aws-kms"
+    is_remote = True
 
     def __init__(
         self,

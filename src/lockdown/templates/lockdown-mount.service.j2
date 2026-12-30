@@ -1,16 +1,24 @@
 [Unit]
 Description=Lockdown LUKS2 encrypted volume for {{ instance_name }}
 DefaultDependencies=no
+{% if requires_network %}
+Wants=network-online.target
+After=local-fs-pre.target systemd-udevd.service network-online.target
+{% if service_unit %}
+Before={{ service_unit }}.service
+{% endif %}
+{% else %}
 After=local-fs-pre.target systemd-udevd.service
 Before=local-fs.target{% if service_unit %} {{ service_unit }}.service{% endif %}
+{% endif %}
 Conflicts=umount.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart={{ lockdown_bin }} --config {{ config_path }} --instance {{ instance_name }} open
+ExecStart={{ lockdown_bin }} --config {{ config_path }} --instance {{ instance_name }} open{% if requires_network %} --retries {{ open_retries }} --retry-delay {{ open_retry_delay }}{% endif %}
 ExecStop={{ lockdown_bin }} --config {{ config_path }} --instance {{ instance_name }} close
-TimeoutStartSec=120
+TimeoutStartSec={{ timeout_start_sec }}
 TimeoutStopSec=60
 
 [Install]

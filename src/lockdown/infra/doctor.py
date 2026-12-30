@@ -13,6 +13,8 @@ from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from lockdown.config import LockdownConfig, audit_config_file
+from lockdown.infra.systemd import mount_unit_name
+from lockdown.kms.registry import REMOTE_KMS_PROVIDERS
 from lockdown.system import is_root, which
 
 _ENGINE_TOOL_CHECKS: dict[str, list[tuple[str, bool, str]]] = {
@@ -77,6 +79,7 @@ def run_doctor(
     config: LockdownConfig | None = None,
     *,
     config_path: Path | None = None,
+    unit_dir: Path = Path("/etc/systemd/system"),
 ) -> list[CheckResult]:
     """Run non-destructive environment and config security checks."""
     results: list[CheckResult] = []
@@ -219,6 +222,27 @@ def run_doctor(
                             detail=f"{kp} not created yet (will be generated on setup)",
                         )
                     )
+            if inst.enable_systemd and inst.kms.provider in REMOTE_KMS_PROVIDERS:
+                unit_path = unit_dir / mount_unit_name(inst.name)
+                if unit_path.is_file():
+                    unit_text = unit_path.read_text(encoding="utf-8", errors="replace")
+                    if "network-online.target" not in unit_text:
+                        results.append(
+                            CheckResult(
+                                name=f"systemd ({inst.name})",
+                                status="warn",
+                                detail=f"{unit_path.name} does not wait for network-online.target",
+                                remediation="Re-run `sudo lockdown setup` (v2.1.1+) to regenerate the unit with remote KMS boot ordering and retries.",
+                            )
+                        )
+                    else:
+                        results.append(
+                            CheckResult(
+                                name=f"systemd ({inst.name})",
+                                status="ok",
+                                detail=f"{unit_path.name} waits for network-online.target",
+                            )
+                        )
             for binary, required, hint in _ENGINE_TOOL_CHECKS.get(inst.service.engine, ()):
                 results.append(
                     _check_binary(

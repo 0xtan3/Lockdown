@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lockdownctl"
-version = "2.1.0"
+version = "2.1.1"
 description = "Data-at-rest encryption and database infrastructure manager for PostgreSQL, MongoDB, MySQL/MariaDB, Supabase, Redis, Qdrant, and custom services."
 readme = "README.md"
 license = "MIT"
